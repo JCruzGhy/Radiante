@@ -42,4 +42,4 @@ everything that isn't said here, and it is left as its author wrote it.
 | How Radiante behaves with several views, or the design | `docs/couch/VIEWS.md` |
 | A file of Radiante is changed for the first time | "Qué cambia respecto a Radiante", in `docs/couch/ESTADO.md` |
 | The public API | `docs/en/api.md` and `docs/es/api.md` |
-| Where the work of both projects stands | `ESTADO.md` in the folder that holds them, if it is there |
+| Where the work of both projects stands | `Docs/ESTADO.md` in the folder that holds them, if it is there |
