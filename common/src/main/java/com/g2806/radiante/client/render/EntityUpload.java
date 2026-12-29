@@ -96,10 +96,10 @@ final class EntityUpload {
 
     static long contentNameAddress(String name) {
         if (name.startsWith(BlockEntityCache.NAME_PREFIX)) {
-            return BlockEntityCache.nameAddress(name);
+            return BlockEntityCache.here().nameAddress(name);
         }
         if (name.startsWith(RigidPartCache.NAME_PREFIX)) {
-            return RigidPartCache.nameAddress(name);
+            return RigidPartCache.here().nameAddress(name);
         }
         if (!name.equals(contentName)) {
             if (contentNameBuffer != null) {

@@ -10,6 +10,7 @@ The rest of Radiante is internal and can change in any version; build only on th
 | `RadianteApi` | Whether the world is being ray traced right now, and where the sun and moon Radiante draws are |
 | `RadianteGeometry` | Putting your own geometry (debris, effects, markers) into the ray traced world |
 | `RadianteAddons` | Putting your mod's options in Radiante's settings screen, under **Addons** ([below](#radianteaddons)) |
+| `RadianteViews` | Draw several cameras in every frame, as a split screen does ([below](#radianteviews)) |
 
 The API is plain Java, without loader-specific entrypoints, so the same calls work on Fabric,
 NeoForge and Forge.
@@ -185,6 +186,27 @@ included): `if (MyAddonClient.debugRays.get()) { ... }`.
 
 To make Radiante optional for your mod, keep the calls in a class you only load when Radiante is
 present (for example after `FabricLoader.getInstance().isModLoaded("radiante")`).
+
+## RadianteViews
+
+Only in this copy of Radiante, for [Couchcraft](https://github.com/JCruzGhy/Couchcraft).
+
+Radiante keeps a lot from one frame to the next, and all of it belongs to one camera. A mod that draws the world more than
+once in a frame gives each camera a view of its own:
+
+```java
+int view = RadianteViews.create();         // a second player comes in
+
+RadianteViews.select(view);                // what is drawn from here on is theirs
+RadianteViews.select(RadianteViews.MAIN);  // back to Minecraft's own camera
+
+RadianteViews.close(view);                 // they left
+```
+
+- Call it on the render thread, and never while a view is being drawn.
+- Select the player's view for everything done in their name, not only to draw: block changes go to the selected view too.
+- For now each view has its own clouds, block entities, mob parts, rain, ripples and footprints. The picture's history and the
+  terrain are still one for all.
 
 ## Stability
 

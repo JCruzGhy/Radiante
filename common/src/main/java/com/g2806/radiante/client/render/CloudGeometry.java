@@ -11,7 +11,7 @@ import net.minecraft.world.phys.Vec3;
  * the level render this renderer replaces. The cells are expanded to quads here instead, and only rebuilt when the
  * camera crosses into another cell; in between the mesh just moves with the drift.
  */
-final class CloudGeometry {
+final class CloudGeometry implements AutoCloseable {
 
     private static final float CELL_SIZE = 12.0f;
     /** Vanilla's 4 blocks, times Cloud Thickness (Options.cloudThickness); set when the mesh is built. */
@@ -24,7 +24,11 @@ final class CloudGeometry {
     private int prevColor;
     private int prevRadius = -1;
     private CloudRenderer.TextureData prevTexture;
+    /** Counted for every view together, so that no mesh is taken for one that a closed view had. */
+    private static int versions;
     private int version;
+    /** Whether the last frame had clouds; see EntityWeather.collectClouds. */
+    boolean shownLastFrame;
 
     /** World position the current mesh is relative to, valid after {@link #update}. */
     double originX;
@@ -66,7 +70,7 @@ final class CloudGeometry {
             this.prevColor = color;
             this.prevRadius = radiusCells;
             this.build(texture, cellX, cellZ, status == CloudStatus.FANCY, radiusCells, color);
-            this.version++;
+            this.version = ++versions;
         }
 
         this.originX = camera.x - xInCell;
@@ -83,6 +87,11 @@ final class CloudGeometry {
     /** Changes whenever the mesh is rebuilt, so the renderer knows when its cached copy is stale. */
     int version() {
         return this.version;
+    }
+
+    @Override
+    public void close() {
+        this.writer.close();
     }
 
     private void build(CloudRenderer.TextureData texture, int centerX, int centerZ, boolean fancy,

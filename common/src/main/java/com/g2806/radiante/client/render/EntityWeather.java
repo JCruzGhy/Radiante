@@ -1,5 +1,6 @@
 package com.g2806.radiante.client.render;
 
+import com.g2806.radiante.api.RadianteViews;
 import java.util.ArrayList;
 import java.util.List;
 import net.minecraft.client.Minecraft;
@@ -128,22 +129,22 @@ public final class EntityWeather {
             copyVertices(writer), "Entity"));
     }
 
-    static boolean cloudsShownLastFrame;
     static int cloudPauseFrames;
 
     /** The render pipeline was just rebuilt; see collectClouds. */
     public static void onPipelineRebuilt() {
         BlockEntityCache.invalidate();
         cloudPauseFrames = 3;
-        cloudsShownLastFrame = false;
+        CLOUDS.forEach(clouds -> clouds.shownLastFrame = false);
     }
 
     /** Vanilla's clouds, when the shader pack's cloud mode asks for them rather than its ray marched ones. */
     static void collectClouds(Minecraft minecraft, LevelRenderState levelRenderState,
         CameraRenderState cameraState) {
+        CloudGeometry clouds = CLOUDS.get();
         String mode = com.g2806.radiante.client.pipeline.PipelineSettings.getCloudMode();
         if (mode == null || !mode.endsWith(".vanilla") || net.minecraft.util.ARGB.alpha(levelRenderState.cloudColor) == 0) {
-            cloudsShownLastFrame = false;
+            clouds.shownLastFrame = false;
             return;
         }
         // Clouds that were off for a while come back under a new key: the renderer let go of the old acceleration
@@ -153,16 +154,16 @@ public final class EntityWeather {
         // vertices had reached the GPU. A few frames without clouds are not noticed.
         if (cloudPauseFrames > 0) {
             cloudPauseFrames--;
-            cloudsShownLastFrame = false;
+            clouds.shownLastFrame = false;
             return;
         }
-        if (!cloudsShownLastFrame) {
-            CLOUDS.invalidate();
+        if (!clouds.shownLastFrame) {
+            clouds.invalidate();
         }
-        cloudsShownLastFrame = true;
+        clouds.shownLastFrame = true;
         net.minecraft.client.renderer.CloudRenderer renderer =
             ((LevelRendererGizmoAccess) minecraft.levelRenderer).radiante$cloudRenderer();
-        PBRVertexWriter writer = CLOUDS.update(
+        PBRVertexWriter writer = clouds.update(
             ((com.g2806.radiante.mixin.world.CloudRendererAccessor) renderer).radiante$texture(),
             minecraft.options.getCloudStatus(), levelRenderState.cloudColor,
             levelRenderState.cloudHeight + com.g2806.radiante.client.option.Options.cloudHeightOffset,
@@ -176,8 +177,9 @@ public final class EntityWeather {
         // rather than copied: rebuilding it every frame cost more than everything else on the render thread.
         List<PendingLayer> layers = new ArrayList<>();
         layers.add(new PendingLayer(NativeGeometry.GEOMETRY_TYPE_WORLD_CLOUD, 0, writer.vertexCount(), 0L, "clouds",
-            writer.address(), "clouds#" + CLOUDS.version()));
-        PENDING.add(new PendingEntity(CLOUD_ID, CLOUDS.originX, CLOUDS.originY, CLOUDS.originZ, RAY_TRACING_CLOUD,
-            layers, PREBUILT_BLAS_KEYED));
+            writer.address(), "clouds#" + clouds.version()));
+        // The renderer keeps one structure for each id, so every view's clouds have one of their own.
+        PENDING.add(new PendingEntity(CLOUD_ID + RadianteViews.current(), clouds.originX, clouds.originY, clouds.originZ,
+            RAY_TRACING_CLOUD, layers, PREBUILT_BLAS_KEYED));
     }
 }

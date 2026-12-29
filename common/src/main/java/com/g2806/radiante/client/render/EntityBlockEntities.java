@@ -61,7 +61,7 @@ public final class EntityBlockEntities {
                         continue;
                     }
                     // One that has not changed is handed back as it was; see BlockEntityCache.
-                    if (BlockEntityCache.reuse(pos, entry.getValue(), PENDING)) {
+                    if (BlockEntityCache.here().reuse(pos, entry.getValue(), PENDING)) {
                         continue;
                     }
                     BlockEntityRenderState state = minecraft.getBlockEntityRenderDispatcher()
@@ -346,7 +346,7 @@ public final class EntityBlockEntities {
         DevProfiler.kind(null);
         BlockEntity cached = CACHE_CANDIDATES.get(pos);
         if (cached != null) {
-            BlockEntityCache.collected(pos, cached, PENDING.subList(before, PENDING.size()), ARENA.addressOf(0L));
+            BlockEntityCache.here().collected(pos, cached, PENDING.subList(before, PENDING.size()), ARENA.addressOf(0L));
         }
         if (Options.debugLogging && DEBUG_BLOCK_ENTITIES < 20) {
             for (RenderType type : COLLECTOR.layers().keySet()) {

@@ -747,7 +747,7 @@ public class EntityCollector implements SubmitNodeCollector {
             return;
         }
 
-        EntityManager.PendingLayer baked = RigidPartCache.getOrBake(part, cubes, info, layer, layerOffset,
+        EntityManager.PendingLayer baked = RigidPartCache.here().getOrBake(part, cubes, info, layer, layerOffset,
             effectiveEmission, overlayCoords, tintedColor, this.colorOverride, this.colorTint);
         if (baked == null) {
             return;

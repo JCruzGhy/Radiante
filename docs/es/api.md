@@ -11,6 +11,7 @@ construye solo sobre este paquete.
 | `RadianteApi` | Saber si el mundo se está trazando ahora, y dónde están el sol y la luna que dibuja Radiante |
 | `RadianteGeometry` | Meter geometría propia (escombros, efectos, marcadores) en el mundo trazado |
 | `RadianteAddons` | Poner las opciones de tu mod en los ajustes de Radiante, en **Complementos** ([abajo](#radianteaddons)) |
+| `RadianteViews` | Dibujar varias cámaras en cada fotograma, como hace una pantalla dividida ([abajo](#radianteviews)) |
 
 La API es Java normal, sin puntos de entrada de un loader concreto, así que las mismas llamadas
 funcionan en Fabric, NeoForge y Forge.
@@ -193,6 +194,28 @@ jugador): `if (MyAddonClient.debugRays.get()) { ... }`.
 
 Para que Radiante sea opcional en tu mod, deja las llamadas en una clase que solo cargues cuando
 Radiante esté presente (por ejemplo tras `FabricLoader.getInstance().isModLoaded("radiante")`).
+
+## RadianteViews
+
+Solo en esta copia de Radiante, para [Couchcraft](https://github.com/JCruzGhy/Couchcraft).
+
+Radiante guarda mucho de un fotograma para el siguiente, y todo es de una sola cámara. Un mod que dibuja el mundo más de una
+vez por fotograma le da a cada cámara su propia vista:
+
+```java
+int view = RadianteViews.create();         // entra un segundo jugador
+
+RadianteViews.select(view);                // lo que se dibuje desde aquí es suyo
+RadianteViews.select(RadianteViews.MAIN);  // de vuelta a la cámara de Minecraft
+
+RadianteViews.close(view);                 // se ha ido
+```
+
+- Llámala en el hilo de render, y nunca mientras se dibuja una vista.
+- Elige la vista del jugador para todo lo que se haga en su nombre, no solo para dibujar: los bloques que cambian también van a
+  la vista elegida.
+- De momento cada vista tiene sus nubes, entidades de bloque, piezas de criaturas, lluvia, ondas y huellas. El historial de la
+  imagen y el terreno siguen siendo uno para todas.
 
 ## Estabilidad
 
