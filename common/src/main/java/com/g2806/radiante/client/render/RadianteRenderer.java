@@ -661,13 +661,13 @@ public final class RadianteRenderer {
         TextureAtlas celestials = minecraft.getAtlasManager().getAtlasOrThrow(AtlasIds.CELESTIALS);
         int celestialsId = TextureTracker.idOf(VersionCompat.gpuTexture(celestials));
         Vector4f rainWetness = LightningFlash.apply(
-            RainExposure.update(minecraft, cameraState.pos.x(), cameraState.pos.z()), minecraft, cameraState.pos);
+            RainExposure.here().update(minecraft, cameraState.pos.x(), cameraState.pos.z()), minecraft, cameraState.pos);
         // The steps of the players and mobs this frame, which the puddles and the snow both answer (Footsteps).
-        Footsteps.update(minecraft, cameraState.pos, levelRenderState.gameTime, levelRenderState.worldPartialTicks);
-        float[] waterRipples = WaterRipples.update(minecraft, cameraState.pos, rainWetness.x(),
+        Footsteps.here().update(minecraft, cameraState.pos, levelRenderState.gameTime, levelRenderState.worldPartialTicks);
+        float[] waterRipples = WaterRipples.here().update(minecraft, cameraState.pos, rainWetness.x(),
             levelRenderState.gameTime, levelRenderState.worldPartialTicks);
         // The footprints in snow follow the ripples in the sky uniform (SnowPrints).
-        float[] snowPrints = SnowPrints.update(minecraft, cameraState.pos, levelRenderState.gameTime,
+        float[] snowPrints = SnowPrints.here().update(minecraft, cameraState.pos, levelRenderState.gameTime,
             levelRenderState.worldPartialTicks);
         float[] ripplesAndPrints = java.util.Arrays.copyOf(waterRipples, waterRipples.length + snowPrints.length);
         System.arraycopy(snowPrints, 0, ripplesAndPrints, waterRipples.length, snowPrints.length);

@@ -2,6 +2,7 @@ package com.g2806.radiante.client.render;
 
 import com.g2806.radiante.client.option.Options;
 import com.g2806.radiante.client.proxy.vulkan.TextureProxy;
+import com.g2806.radiante.client.view.PerView;
 import com.g2806.radiante.compat.VersionCompat;
 import java.nio.ByteBuffer;
 import java.util.Arrays;
@@ -57,6 +58,11 @@ import org.lwjgl.system.MemoryUtil;
  */
 public final class RainExposure {
 
+    /** One for each view: it is the ground around one camera, and starts over when the level changes. */
+    private static final PerView<RainExposure> VIEWS = new PerView<>(RainExposure::new, RainExposure::giveBackTexture);
+    /** The textures of views that closed. The renderer has no way to let go of one, so the next view takes it. */
+    private static final java.util.ArrayDeque<Integer> SPARE_TEXTURES = new java.util.ArrayDeque<>();
+
     private static final int TILES = 32;
     private static final int SIZE = TILES * 16;
     /** Columns re-read each frame round the ring, so roofs built or broken show up within a few seconds. */
@@ -100,17 +106,17 @@ public final class RainExposure {
         }
     }
 
-    private static final LevelChunk[] chunks = new LevelChunk[TILES * TILES];
-    private static final int[] tileX = new int[TILES * TILES];
-    private static final int[] tileZ = new int[TILES * TILES];
-    private static ClientLevel level;
-    private static int texture = -1;
-    private static boolean cleared;
-    private static int centerX = Integer.MIN_VALUE;
-    private static int centerZ = Integer.MIN_VALUE;
-    private static int scan;
-    private static float wetness;
-    private static long lastTime = System.nanoTime();
+    private final LevelChunk[] chunks = new LevelChunk[TILES * TILES];
+    private final int[] tileX = new int[TILES * TILES];
+    private final int[] tileZ = new int[TILES * TILES];
+    private ClientLevel level;
+    private int texture = -1;
+    private boolean cleared;
+    private int centerX = Integer.MIN_VALUE;
+    private int centerZ = Integer.MIN_VALUE;
+    private int scan;
+    private float wetness;
+    private long lastTime = System.nanoTime();
 
     /** Rain clock steps a stamp can hold (1..STAMPS), and how much soaking one step is, in time constants. */
     private static final int STAMPS = 253;
@@ -118,63 +124,78 @@ public final class RainExposure {
     /** A stamp this much soaking old reads as the rest of the ground (alpha 255): exp(-5) is under 1 %. */
     private static final float SOAKED = 5.0f;
     /** The rain clock, in time constants of soaking; it only runs while it rains. */
-    private static double rainClock;
+    private double rainClock;
     /**
      * Per column (the texture's texel): the top's height last read, Integer.MIN_VALUE before it is known, and when it
      * changed on the rain clock (in steps), NaN once it has been out long enough.
      */
-    private static final int[] heights = new int[SIZE * SIZE];
-    private static final float[] exposedAt = new float[SIZE * SIZE];
+    private final int[] heights = new int[SIZE * SIZE];
+    private final float[] exposedAt = new float[SIZE * SIZE];
     /**
      * Per column: how hot its top was last read (0..3), and when it became hot (System.nanoTime), 0 once it has been
      * hot long enough. A campfire lit in the rain dries the ground round it a step at a time, HEAT_STEP_SECONDS each,
      * instead of at once; one already there when the chunk comes in is hot from the start.
      */
-    private static final byte[] heatTarget = new byte[SIZE * SIZE];
+    private final byte[] heatTarget = new byte[SIZE * SIZE];
     /** Per column: whether its last change lowered its top (a block taken away), which opens up new faces. */
-    private static final boolean[] lowered = new boolean[SIZE * SIZE];
-    private static final long[] heatSince = new long[SIZE * SIZE];
+    private final boolean[] lowered = new boolean[SIZE * SIZE];
+    private final long[] heatSince = new long[SIZE * SIZE];
     private static final float HEAT_STEP_SECONDS = 15.0f;
     /**
      * Per column: whether its top was water or lava when last read, and whether its last change was water or lava
      * coming or going. Snow comes back on such a top evenly, where a block put down or taken away keeps its own way.
      */
-    private static final boolean[] fluidTop = new boolean[SIZE * SIZE];
-    private static final boolean[] fluidChange = new boolean[SIZE * SIZE];
+    private final boolean[] fluidTop = new boolean[SIZE * SIZE];
+    private final boolean[] fluidChange = new boolean[SIZE * SIZE];
     /** Per column: 0 when its top is not a trapdoor (or not read yet), 1 a shut one, 2 an open one. */
-    private static final byte[] trapdoorState = new byte[SIZE * SIZE];
+    private final byte[] trapdoorState = new byte[SIZE * SIZE];
     /**
      * Per column: its top block became another kind of block since the column was last read
      * (onBlockChanged), and per tile: it has such a column to read again on the next frame. Read by its height alone,
      * a block broken and put back between two reads (a stair swapped for another) left the column as it was, and the
      * new block came out under the old one's snow.
      */
-    private static final boolean[] topChanged = new boolean[SIZE * SIZE];
-    private static final boolean[] changedTiles = new boolean[TILES * TILES];
+    private final boolean[] topChanged = new boolean[SIZE * SIZE];
+    private final boolean[] changedTiles = new boolean[TILES * TILES];
     /**
      * Per column: a block under its top became another kind of block since it was last read, and whether the column's
      * stamp (exposedAt) is that block's rather than the top's: a block under a roof or an overhang, swapped for another,
      * starts bare of the snow blown in under the cover and gathers it again, where it kept the old block's.
      */
-    private static final boolean[] underChanged = new boolean[SIZE * SIZE];
-    private static final boolean[] underStamp = new boolean[SIZE * SIZE];
+    private final boolean[] underChanged = new boolean[SIZE * SIZE];
+    private final boolean[] underStamp = new boolean[SIZE * SIZE];
 
     /** Tiles whose chunk was not loaded when they were read: read again every frame until it is. */
-    private static final boolean[] missing = new boolean[TILES * TILES];
-    private static int nearRefresh;
-    private static boolean lastRainEnabled = true;
-    private static boolean lastSnowEnabled = true;
+    private final boolean[] missing = new boolean[TILES * TILES];
+    private int nearRefresh;
+    private boolean lastRainEnabled = true;
+    private boolean lastSnowEnabled = true;
 
-    static {
+    private RainExposure() {
         Arrays.fill(heights, Integer.MIN_VALUE);
         Arrays.fill(exposedAt, Float.NaN);
     }
 
-    private RainExposure() {
+    /** The selected view's. */
+    public static RainExposure here() {
+        return VIEWS.get();
+    }
+
+    private static int newTexture() {
+        int id = TextureProxy.generateTextureId();
+        TextureProxy.prepareImage(id, 1, SIZE, SIZE, VersionCompat.vkFormatRgba8());
+        TextureProxy.setFilter(id, 0, 0);
+        return id;
+    }
+
+    private void giveBackTexture() {
+        if (texture >= 0) {
+            SPARE_TEXTURES.push(texture);
+        }
     }
 
     /** x: wetness 0 to 1, y: the texture's id (0 when there is nothing wet). */
-    public static Vector4f update(Minecraft minecraft, double cameraX, double cameraZ) {
+    public Vector4f update(Minecraft minecraft, double cameraX, double cameraZ) {
         ClientLevel world = minecraft.level;
         if (world != level) {
             level = world;
@@ -224,9 +245,7 @@ public final class RainExposure {
         }
 
         if (texture < 0) {
-            texture = TextureProxy.generateTextureId();
-            TextureProxy.prepareImage(texture, 1, SIZE, SIZE, VersionCompat.vkFormatRgba8());
-            TextureProxy.setFilter(texture, 0, 0);
+            texture = SPARE_TEXTURES.isEmpty() ? newTexture() : SPARE_TEXTURES.pop();
             cleared = false;
         }
         if (!cleared) {
@@ -312,7 +331,7 @@ public final class RainExposure {
      * comes out the same. A change of state alone (a leaf's distance, a crop's age, a grass block turning
      * snowy) is not a new top.
      */
-    public static void onBlockChanged(BlockPos pos, BlockState before, BlockState after) {
+    public void onBlockChanged(BlockPos pos, BlockState before, BlockState after) {
         if (before.getBlock() == after.getBlock()) {
             return;
         }
@@ -336,7 +355,7 @@ public final class RainExposure {
     }
 
     /** The tile's columns start over unknown: a tile that comes into the ring is not ground that just changed. */
-    private static void forgetTile(int slot) {
+    private void forgetTile(int slot) {
         int baseX = (slot & (TILES - 1)) * 16;
         int baseZ = (slot / TILES) * 16;
         for (int z = 0; z < 16; z++) {
@@ -367,7 +386,7 @@ public final class RainExposure {
     }
 
     /** Snow sliding off a trapdoor swung open: clumps of it falling from where its top was, and a little powder. */
-    private static void shakeOffSnow(ClientLevel world, BlockState trapdoor, int x, int y, int z) {
+    private void shakeOffSnow(ClientLevel world, BlockState trapdoor, int x, int y, int z) {
         double top = y + (trapdoor.getValue(BlockStateProperties.HALF) == Half.TOP ? 1.0 : 0.1875);
         BlockParticleOption snow = new BlockParticleOption(ParticleTypes.BLOCK, Blocks.SNOW_BLOCK.defaultBlockState());
         RandomSource random = world.getRandom();
@@ -449,7 +468,7 @@ public final class RainExposure {
         return 0;
     }
 
-    private static void upload(ClientLevel world, int slot, ByteBuffer pixels, BlockPos.MutableBlockPos pos) {
+    private void upload(ClientLevel world, int slot, ByteBuffer pixels, BlockPos.MutableBlockPos pos) {
         LevelChunk chunk = world.getChunkSource().getChunk(tileX[slot], tileZ[slot], ChunkStatus.FULL, false);
         chunks[slot] = chunk;
         missing[slot] = chunk == null;

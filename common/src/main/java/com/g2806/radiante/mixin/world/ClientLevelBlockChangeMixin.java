@@ -19,6 +19,6 @@ public class ClientLevelBlockChangeMixin {
     @Inject(method = "sendBlockUpdated", at = @At("HEAD"))
     private void radiante$onBlockChanged(BlockPos pos, BlockState oldState, BlockState newState, int flags,
         CallbackInfo ci) {
-        RainExposure.onBlockChanged(pos, oldState, newState);
+        RainExposure.here().onBlockChanged(pos, oldState, newState);
     }
 }
