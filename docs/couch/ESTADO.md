@@ -33,21 +33,15 @@ Radiante cree que la segunda vista es el fotograma siguiente de la primera. De a
 
 En todos: con un solo jugador, la misma imagen y los mismos FPS que Radiante 1.4.0.
 
-## Qué hace falta para compilar el motor
+## Compilar el motor
 
-A partir del paso 2. En este PC, el 29 de diciembre de 2026:
+Lo compila **GitHub**, a partir del paso 2. En el PC donde se juega no se instala nada. Al autor de Radiante, la parte de Windows le
+tarda allí entre 10 y 15 minutos.
 
-| Programa | Está |
-| --- | --- |
-| JDK 25 | Sí, en `~/.jdks`. `JAVA_HOME` apunta al 17 |
-| Visual Studio 2026 Build Tools, con C++ | No |
-| SDK de Vulkan 1.4.341 | No |
-| Python 3, para comprobar los shaders | No |
-| Librerías de DLSS v310.9.16 | No |
+- [ ] Un flujo que compile solo Windows, sin publicar versiones.
+- [ ] Cómo llega el resultado al PC. GitHub solo deja bajar esos archivos con la sesión iniciada.
 
-`native/setup-windows.ps1` dice qué falta, y con `-Install` lo instala.
-
-GitHub también puede compilarlo sin instalar nada, al abrir un PR hacia `main`.
+La parte de Java se compila en el PC, con el JDK 25 que ya está en `~/.jdks`. `JAVA_HOME` apunta al 17.
 
 ## Qué cambia respecto a Radiante
 
