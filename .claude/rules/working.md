@@ -14,6 +14,7 @@ everything that isn't said here, and it is left as its author wrote it.
 
 - Radiante changes almost daily, and its new versions have to be merged here. Touch as few of its files as possible, and put what is new in files of its own.
 - In its files, write as the code around does: four spaces, its names, its comments. Couchcraft's style (tabs, `final` parameters) is for Couchcraft.
+- What becomes a view's own only loses its `static` and keeps its name, and the class gets a `here()` that gives the selected view's (`PerView`).
 - Radiante is GPL-3.0 and Couchcraft is MIT. Never copy code from here to Couchcraft. Couchcraft only calls `com.g2806.radiante.api`.
 
 ## Git

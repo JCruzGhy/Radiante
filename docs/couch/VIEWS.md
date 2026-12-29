@@ -1,9 +1,10 @@
 # Several views in one renderer
 
 How Radiante 1.4.0 behaves when one game draws the world for more than one player, and the design to make it work.
-Status: **design, nothing built**. What is done and what comes next: [ESTADO.md](ESTADO.md) (in Spanish).
+Status: **step 1 of three built**. What is done and what comes next: [ESTADO.md](ESTADO.md) (in Spanish).
 
-Read in the code of `8dfb2a7e` on 2026-12-29. Line numbers are of that commit. Nothing here was run, unless it says measured.
+Read in the code of `8dfb2a7e` on 2026-12-29. Line numbers are of that commit. Nothing here was run, unless it says measured. The numbers come from
+Couchcraft's `radiante` script.
 
 ## What Couchcraft does to the renderer
 
@@ -18,8 +19,7 @@ Radiante takes the second view for the next frame of the first one. All the faul
 
 ## Frame rate
 
-Measured by Couchcraft: 140 fps with one player, 23 to 25 with two, and some 20 ms of each view in the `entities` step of the render thread.
-These caches are thrown away in **every** view, wherever the players are:
+Fixed in step 1. These caches were thrown away in **every** view, wherever the players were:
 
 | Cache | Why | Where |
 | --- | --- | --- |
@@ -29,9 +29,12 @@ These caches are thrown away in **every** view, wherever the players are:
 | Rain height map | `world != level`. It also sets the wetness to 0, so the ground never gets wet | `RainExposure.java:179` |
 | Ripples, footprints, steps | `level != lastLevel`, so none ever shows | `WaterRipples.java:95`, `SnowPrints.java:96`, `Footsteps.java:104` |
 
-How much of the 20 ms is each one's was not measured. The clouds are the first suspect: a new mesh also makes the native side triangulate it and build
-its structure again. A cloud mesh for each player needs an entity id for each player too (`CLOUD_ID`, `EntityWeather.java:180`), or the native cache
-goes on changing from one to the other.
+Measured in the arena at 1440p with Flux: of 19.4 ms of `entities` in each view, some 17 were the clouds, 5 to make the mesh and 12 for the native side to
+triangulate it and build its structure again. The other two were most of the rest. With two players: 17 fps before, 28 with the clouds fixed, 102 with
+all of them.
+
+Every view's clouds have an entity id of their own as well (`CLOUD_ID`), or the native cache would go on changing from one to the other. And their
+versions are counted for all views together, so that a new view isn't given the mesh of one that closed.
 
 There is also a wait. `FRAME_SLOTS` is 3 (`gpu/swapchain.hpp:11`) and two views use two of them a frame, so opening the slot for the second view
 waits for the GPU to finish the whole previous frame (`render_framework.cpp:213`, called by `markSubmitted`). It costs little while the GPU is quick,
@@ -44,12 +47,12 @@ and a lot with PT at high resolution.
 
 ## Noise
 
-Measured by Couchcraft with PT on a still floor, mean change between frames out of 255: 0.07 alone, 2.55 with two players. Causes:
+Measured with PT and DLSS on a still floor, mean change between frames out of 255: 0.04 alone, 2.1 to 2.6 with two players. Causes:
 
 | What is shared | What it does with two views | Where |
 | --- | --- | --- |
 | History of DLSS, and of the other upscalers | It is the other player's picture. Dropped every view when they are more than 8 blocks apart, or 1 block or 30 degrees with FSR and XeSS | `dlss_module.cpp:584`, `upscaler_common.hpp:29` |
-| Last world uniform | The other player's camera. If one holds a torch and the other doesn't, "the held light changed" is true in every view and drops the history, even side by side | `buffers.cpp:281`, `:284` |
+| Last world uniform | The other player's camera. If one holds a torch and the other doesn't, "the held light changed" is true in every view and drops the history of the upscalers, even side by side. Not seen with Flux without an upscaler, which has no such history | `buffers.cpp:281`, `:284` |
 | Sub-pixel jitter | One counter for all, over 128 positions. One player gets the even ones and the other the odd ones, which in base 2 are **the left and the right half of the pixel** | `buffers.cpp:277` |
 | Frame counter | One player always has even frames. Whatever takes turns by its parity (lists of faces, layers of the short mean, halves of a reservoir) stays on the same turn | `buffers.cpp:268` |
 | Sun of the last frame | In different dimensions the sun seems to jump, so "the time was set" is true in nearly every view and everything kept is dropped | `buffers.cpp:334` |
@@ -74,6 +77,8 @@ So Flux needs a cache for each view as well. This was not measured: Couchcraft o
   doesn't know it (`:399`), so it is lost for the player who does.
 - Two players apart ask for the same slot, and the last one to write has it (`:494`). Together, each section is built twice, into the same slot.
 - Distant Horizons terrain starts over in every view (`LodTerrain.java:167`).
+- When the grid is replaced with sections being built, `pendingBuilds` is set to 0 (`ChunkManager.java:178`) and the ones that were running still take one off each
+  as they end. It stays below zero, and `hasBuiltEverything` never says yes again. It happens when a guest comes in while terrain is loading.
 
 ## Design: a view for each player
 
