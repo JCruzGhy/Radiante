@@ -1,6 +1,6 @@
 # Estado de Radiante para Couchcraft
 
-**1.4.0-couch.2** · Minecraft 26.4.1 · Rama `feat/1.4.0-couch.2` · 30 de diciembre de 2026
+**1.4.0-couch.3** · Minecraft 26.4.1 · Rama `feat/1.4.0-couch.3` · 30 de diciembre de 2026
 
 **Funciona con dos jugadores, y con cuatro.** Cada uno ve su mundo, limpio, juntos o en dimensiones distintas. Parte de
 [Radiante](https://github.com/Gabrieli2806/Radiante) 1.4.0 y de lo que su autor ha publicado después, hasta el 30 de diciembre (`2025766e`).
@@ -22,11 +22,31 @@ lo que ahorra. Una instalación nueva lo trae encendido.
 
 *Native* no suaviza los bordes, y las hojas lejanas parpadean con el viento. PT se ve algo mejor en luces y reflejos, pero va a la mitad, y su autor lo ha retirado.
 
-## Qué trae la 1.4.0-couch.2
+## Qué trae la 1.4.0-couch.3
+
+- [x] **La profundidad para lo que dibujan otros mods se escribe de una vez,** no con tres pasadas a la pantalla: de 0,57 a 0,05 ms a 4K, y 66 MB menos por imagen. Coincide con la de
+  antes en el 99,997 % de los bits, y el resto varía igual entre dos partidas de la misma versión.
+- [x] **Un fallo de la couch.2:** al construir el motor se abría un fotograma que nadie cerraba, por preguntar entonces si llovía. En NVIDIA no se notaba. Lo encontró el verificador de Vulkan.
+
+| Dos jugadores a 4K, Flux y DLSS en Quality | couch.2 | couch.3 | Gráfica, ahora |
+| --- | --- | --- | --- |
+| En la arena | 116 FPS | **123 y 124** | |
+| **Entre 120 criaturas** | 89 | **93 y 94** | **81 y 82 %: manda el procesador** |
+| Volando juntos | 123 | **130 y 132** | 87 y 89 % |
+| Volando separados | 136 | **145 y 148** | 92 y 94 % |
+
+Con uno solo, de 135 a 146 y 148. Una partida de la couch.2 y dos de la couch.3, el mismo día. Con «Overlays de Otros Mods» apagado, la arena sube a 129; solo si no usáis mods que dibujen en
+el mundo (Litematica, marcadores de mapas).
+
+Comprobado: `endurance` con cuatro, 9 de 9, lluvia, y el verificador de Vulkan con dos jugadores y cambiando ajustes. Quedan el aviso que ya traía Radiante y uno interno del propio verificador.
+
+## Qué trajo la 1.4.0-couch.2
 
 - [x] **Lo nuevo de Radiante,** 32 cambios: la luz de ventanas y cuevas, el HDR sin reiniciar, y Flux como modo principal.
 - [x] **Menos manchas al girar en habitaciones oscuras.** Venían con esos cambios. Lo recién visto mezcla la luz con zonas más lejanas durante sus primeros 32 fotogramas.
 - [x] **La lluvia, la nieve y el relieve no cuestan nada cuando no hay.** Quita 0,28 ms por fotograma a 4K, medido paso a paso. En los FPS no se distingue del azar.
+
+«Separados» depende del sitio que tocara en cada mundo: es orientativo.
 
 | Dos jugadores a 4K | Arena | Separados | Hojas que saltan |
 | --- | --- | --- | --- |
