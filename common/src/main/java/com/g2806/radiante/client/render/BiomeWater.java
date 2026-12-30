@@ -73,14 +73,14 @@ final class BiomeWater {
      * one worked out from the biome's vanilla water colour, so every biome's water keeps its own tone as it gets
      * deeper, and each kind of water its own reach and darkness.
      */
-    static void updateWater(ClientLevel level, Vec3 cameraPos, float blend, boolean styled) {
+    static void updateWater(BiomeAmbiance view, ClientLevel level, Vec3 cameraPos, float blend, boolean styled) {
         if (level == null) {
-            waterExtinction.set(0.0f);
-            waterAlbedo.set(0.0f);
-            waterFog.set(0.0f);
-            waterTint.set(0.0f);
-            hasWater = false;
-            wasInWater = false;
+            view.waterExtinction.set(0.0f);
+            view.waterAlbedo.set(0.0f);
+            view.waterFog.set(0.0f);
+            view.waterTint.set(0.0f);
+            view.hasWater = false;
+            view.wasInWater = false;
             return;
         }
         Vector3f extinction = new Vector3f();
@@ -106,30 +106,30 @@ final class BiomeWater {
             extinction.lerp(CLEAR_TEAL_EXTINCTION, clearTeal);
             albedo.lerp(CLEAR_TEAL_ALBEDO, clearTeal);
         }
-        if (!hasWater) {
-            waterExtinction.set(extinction, 1.0f);
-            waterAlbedo.set(albedo, 0.0f);
-            waterFog.set(fog);
-            waterTint.set(tint);
-            hasWater = true;
+        if (!view.hasWater) {
+            view.waterExtinction.set(extinction, 1.0f);
+            view.waterAlbedo.set(albedo, 0.0f);
+            view.waterFog.set(fog);
+            view.waterTint.set(tint);
+            view.hasWater = true;
         } else {
-            waterExtinction.lerp(new Vector4f(extinction, 1.0f), blend);
-            waterAlbedo.lerp(new Vector4f(albedo, 0.0f), blend);
-            waterFog.lerp(fog, blend);
-            waterTint.lerp(tint, blend);
+            view.waterExtinction.lerp(new Vector4f(extinction, 1.0f), blend);
+            view.waterAlbedo.lerp(new Vector4f(albedo, 0.0f), blend);
+            view.waterFog.lerp(fog, blend);
+            view.waterTint.lerp(tint, blend);
         }
         // w: 1 plus how deep the camera is under the water, so the shaders dim the light filling the water around it
         // the deeper it goes (water_medium.glsl).
-        float depth = cameraWaterDepth(level, cameraPos);
-        waterExtinction.w = 1.0f + depth;
+        float depth = cameraWaterDepth(view, level, cameraPos);
+        view.waterExtinction.w = 1.0f + depth;
         // The sky over that water, for how brightly it is lit from above. Taken as it is on going in, eased after:
         // swimming in under a tree or a roof darkens the water over a moment, as the eye would have it.
         boolean inWater = depth > 0.0f;
-        waterSky = inWater && wasInWater ? waterSky + (waterSkyNow - waterSky) * blend : waterSkyNow;
-        wasInWater = inWater;
-        waterAlbedo.w = waterSky;
+        view.waterSky = inWater && view.wasInWater ? view.waterSky + (view.waterSkyNow - view.waterSky) * blend : view.waterSkyNow;
+        view.wasInWater = inWater;
+        view.waterAlbedo.w = view.waterSky;
         if (!styled) {
-            waterFog.set(0.0f);
+            view.waterFog.set(0.0f);
         }
     }
 
@@ -137,10 +137,10 @@ final class BiomeWater {
      * Blocks of water above the camera, from the eye up to the surface; 0 out of water. Capped at 64. Leaves the sky
      * light just over that surface in waterSkyNow (1 out of water).
      */
-    static float cameraWaterDepth(ClientLevel level, Vec3 cameraPos) {
+    static float cameraWaterDepth(BiomeAmbiance view, ClientLevel level, Vec3 cameraPos) {
         BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos(Mth.floor(cameraPos.x), Mth.floor(cameraPos.y),
             Mth.floor(cameraPos.z));
-        waterSkyNow = 1.0f;
+        view.waterSkyNow = 1.0f;
         if (!level.getFluidState(pos).is(net.minecraft.tags.FluidTags.WATER)) {
             return 0.0f;
         }
@@ -155,7 +155,7 @@ final class BiomeWater {
         // Vanilla's sky light in the first block over the water: 15 under the open sky, a little less under leaves,
         // falling off under a roof with the distance to its edge, none in a cave. Smooth from block to block, which
         // one ray straight up from the eye is not (dark under every lily pad).
-        waterSkyNow = level.getBrightness(LightLayer.SKY, new BlockPos(pos.getX(), top + 1, pos.getZ())) / 15.0f;
+        view.waterSkyNow = level.getBrightness(LightLayer.SKY, new BlockPos(pos.getX(), top + 1, pos.getZ())) / 15.0f;
         // The surface of a full water block is at its top, a little lower for a flowing one; the top block's own
         // height is good enough here.
         return (float) Math.max(0.0, top + 1.0 - cameraPos.y);

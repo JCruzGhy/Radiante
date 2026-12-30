@@ -656,13 +656,13 @@ public final class RadianteRenderer {
             (float) Math.cos(moonSprite), (float) Math.sin(moonSprite));
 
 
-        BiomeClimate.update(minecraft, cameraState.pos);
-        WaterBody.update(minecraft, cameraState.pos);
-        PackPlayer.update(minecraft);
+        BiomeClimate.here().update(minecraft, cameraState.pos);
+        WaterBody.here().update(minecraft, cameraState.pos);
+        PackPlayer.here().update(minecraft);
 
         TextureAtlas celestials = minecraft.getAtlasManager().getAtlasOrThrow(AtlasIds.CELESTIALS);
         int celestialsId = TextureTracker.idOf(VersionCompat.gpuTexture(celestials));
-        Vector4f rainWetness = LightningFlash.apply(
+        Vector4f rainWetness = LightningFlash.here().apply(
             RainExposure.here().update(minecraft, cameraState.pos.x(), cameraState.pos.z()), minecraft, cameraState.pos);
         // The steps of the players and mobs this frame, which the puddles and the snow both answer (Footsteps).
         Footsteps.here().update(minecraft, cameraState.pos, levelRenderState.gameTime, levelRenderState.worldPartialTicks);
@@ -675,7 +675,7 @@ public final class RadianteRenderer {
         System.arraycopy(snowPrints, 0, ripplesAndPrints, waterRipples.length, snowPrints.length);
         waterRipples = ripplesAndPrints;
         // The ripples' control vec4 carries the camera's vanilla water colour in yzw (water_medium.glsl).
-        Vector3f waterTint = BiomeAmbiance.waterTint();
+        Vector3f waterTint = BiomeAmbiance.here().waterTint();
         waterRipples[1] = waterTint.x;
         waterRipples[2] = waterTint.y;
         waterRipples[3] = waterTint.z;
@@ -686,19 +686,19 @@ public final class RadianteRenderer {
             sky.moonPhase.ordinal(), 1.0f - sky.rainBrightness, celestialsId, celestialsId,
             spriteRect(celestials, SUN_SPRITE),
             spriteRect(celestials, moonSprite(sky.moonPhase)),
-            BiomeAmbiance.update(minecraft, cameraState.pos, skyType, 1.0f - sky.rainBrightness, fog.color),
+            BiomeAmbiance.here().update(minecraft, cameraState.pos, skyType, 1.0f - sky.rainBrightness, fog.color),
             gameRenderer.gameRenderState().lightmapRenderState.nightVisionEffectIntensity,
             new Vector4f(celestialAxis, Options.vanillaCelestialOrientation ? 1.0f : 0.0f),
-            BiomeAmbiance.chroma(), BiomeAmbiance.heights(), BiomeAmbiance.waterExtinction(),
-            BiomeAmbiance.waterAlbedo(), mobEffect,
+            BiomeAmbiance.here().chroma(), BiomeAmbiance.here().heights(), BiomeAmbiance.here().waterExtinction(),
+            BiomeAmbiance.here().waterAlbedo(), mobEffect,
             rainWetness,
-            BiomeAmbiance.waterFog(), new Vector4f(moonDirection, 0.0f), new Vector4f(moonAxis, 0.0f),
-            spriteRotation, BiomeClimate.climate(),
-            BiomeClimate.thunder(minecraft, levelRenderState.worldPartialTicks), BiomeClimate.biomeId(),
-            BiomeClimate.previousBiomeId(), BiomeClimate.idBlend(),
-            PackWeather.update(minecraft, levelRenderState.worldPartialTicks)
-                .setComponent(2, WaterBody.depth()).setComponent(3, WaterBody.width()),
-            PackPlayer.state(), PackPlayer.motion(), waterRipples));
+            BiomeAmbiance.here().waterFog(), new Vector4f(moonDirection, 0.0f), new Vector4f(moonAxis, 0.0f),
+            spriteRotation, BiomeClimate.here().climate(),
+            BiomeClimate.thunder(minecraft, levelRenderState.worldPartialTicks), BiomeClimate.here().biomeId(),
+            BiomeClimate.here().previousBiomeId(), BiomeClimate.here().idBlend(),
+            PackWeather.here().update(minecraft, levelRenderState.worldPartialTicks)
+                .setComponent(2, WaterBody.here().depth()).setComponent(3, WaterBody.here().width()),
+            PackPlayer.here().state(), PackPlayer.here().motion(), waterRipples));
     }
 
     /**
@@ -722,7 +722,7 @@ public final class RadianteRenderer {
         }
         return new Vector4f(Math.max(darkness, blindness), Math.clamp(darknessEffectScale / 0.45f, 0.0f, 1.0f),
             com.g2806.radiante.client.option.Options.volumetricFogStrength / 100.0f,
-            BiomeAmbiance.starClarity((float) player.getEyeY()));
+            BiomeAmbiance.here().starClarity((float) player.getEyeY()));
     }
 
     /** How far the custom sun path leans south of vanilla's overhead arc. */

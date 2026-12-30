@@ -1,5 +1,6 @@
 package com.g2806.radiante.client.render;
 
+import com.g2806.radiante.client.view.PerView;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
 import org.joml.Vector4f;
@@ -21,23 +22,30 @@ public final class PackPlayer {
     /** The flash of a hit dies away over this long. */
     private static final float HIT_SECONDS = 0.6f;
 
-    private static final Vector4f STATE = new Vector4f(1.0f, 0.0f, 1.0f, 1.0f);
-    private static final Vector4f MOTION = new Vector4f(0.0f, 0.0f, 1.0f, 0.0f);
+    private final Vector4f STATE = new Vector4f(1.0f, 0.0f, 1.0f, 1.0f);
+    private final Vector4f MOTION = new Vector4f(0.0f, 0.0f, 1.0f, 0.0f);
 
-    private static float health = 1.0f;
-    private static float lastHealth = 1.0f;
-    private static float hit;
-    private static float speed;
-    private static float sprint;
-    private static float ground = 1.0f;
-    private static Object player;
-    private static long lastNanos;
+    private float health = 1.0f;
+    private float lastHealth = 1.0f;
+    private float hit;
+    private float speed;
+    private float sprint;
+    private float ground = 1.0f;
+    private Object player;
+    private long lastNanos;
+
+    private static final PerView<PackPlayer> VIEWS = new PerView<>(PackPlayer::new);
 
     private PackPlayer() {
     }
 
+    /** The selected view's. */
+    static PackPlayer here() {
+        return VIEWS.get();
+    }
+
     /** Call once per frame, before {@link #state()} and {@link #motion()}. */
-    public static void update(Minecraft minecraft) {
+    public void update(Minecraft minecraft) {
         long now = System.nanoTime();
         float seconds = lastNanos == 0L ? 0.0f : Math.min((now - lastNanos) / 1.0e9f, 0.25f);
         lastNanos = now;
@@ -86,12 +94,12 @@ public final class PackPlayer {
     }
 
     /** x health, y the flash of a hit, z food, w air, each 0 to 1. */
-    public static Vector4f state() {
+    public Vector4f state() {
         return new Vector4f(STATE);
     }
 
     /** x speed in blocks a second, y sprinting, z on the ground, w how hurt (1 - health), eased. */
-    public static Vector4f motion() {
+    public Vector4f motion() {
         return new Vector4f(MOTION);
     }
 }

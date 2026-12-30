@@ -1,5 +1,6 @@
 package com.g2806.radiante.client.render;
 
+import com.g2806.radiante.client.view.PerView;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import org.joml.Vector4f;
@@ -25,17 +26,24 @@ public final class PackWeather {
     /** Seconds since rain when there has been none. */
     public static final float NEVER = 1.0e6f;
 
-    private static float wetness;
-    private static float stoppedFor = NEVER;
-    private static boolean wasWet;
-    private static Object level;
-    private static long lastNanos;
+    private float wetness;
+    private float stoppedFor = NEVER;
+    private boolean wasWet;
+    private Object level;
+    private long lastNanos;
+
+    private static final PerView<PackWeather> VIEWS = new PerView<>(PackWeather::new);
 
     private PackWeather() {
     }
 
+    /** The selected view's. */
+    static PackWeather here() {
+        return VIEWS.get();
+    }
+
     /** Call once per frame. Returns x wetness, y seconds since the rain stopped, zw unused. */
-    public static Vector4f update(Minecraft minecraft, float partialTicks) {
+    public Vector4f update(Minecraft minecraft, float partialTicks) {
         long now = System.nanoTime();
         float seconds = lastNanos == 0L ? 0.0f : Math.min((now - lastNanos) / 1.0e9f, 1.0f);
         lastNanos = now;
