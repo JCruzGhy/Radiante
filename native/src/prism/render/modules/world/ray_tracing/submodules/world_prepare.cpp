@@ -186,47 +186,37 @@ const WorldPrepare::ChunkCache &WorldPrepare::refreshChunkCache(Chunks &chunks) 
     const uint64_t version = chunks.contentVersion();
     if (cache.contentVersion == version && cache.slotCount == slots.size()) return cache;
 
-    cache.instances.clear();
-    cache.hitGroupNames.clear();
-    cache.blasOffsets.clear();
-    cache.indexAddresses.clear();
-    cache.positionAddresses.clear();
-    cache.materialAddresses.clear();
-    cache.rayQueryGroups.clear();
-
     // The flat occupancy array lets the walk skip the empty slots (most of them, far out) without touching them.
     const auto &occupied = chunks.occupied();
     const bool useOccupied = occupied.size() == slots.size();
     const glm::ivec4 grid = chunks.chunkGridInfo();
     const size_t gridCount = static_cast<size_t>(grid.x) * grid.y * grid.z;
 
-    uint32_t geometryBase = 0;
-    uint32_t sbtOffset = 0;
-    cache.lodStart = ~size_t(0);
-    for (size_t i = 0; i < slots.size(); i++) {
-        if (useOccupied && occupied[i] == 0) continue;
+    const auto addSlot = [&](size_t i) {
+        if (useOccupied && occupied[i] == 0) return;
         const Chunk1 *chunk = slots[i].get();
-        if (chunk == nullptr || chunk->blas == nullptr) continue;
+        if (chunk == nullptr || chunk->blas == nullptr) return;
 
-        if (i >= gridCount && cache.lodStart == ~size_t(0)) cache.lodStart = cache.instances.size();
-        cache.instances.push_back({chunk->blas, chunk->x, chunk->y, chunk->z, sbtOffset, chunk->minX, chunk->maxX,
-                                   chunk->minZ, chunk->maxZ});
-        cache.blasOffsets.push_back(geometryBase);
-        cache.hitGroupNames.push_back(&kShadowGroup);
+        cache.add({chunk->blas, chunk->blas->address(), i, chunk->x, chunk->y, chunk->z, 0, chunk->minX, chunk->maxX,
+                   chunk->minZ, chunk->maxZ}, &kShadowGroup);
         const auto *groupNames = chunk->geometryGroupNames.get();
         for (uint32_t j = 0; j < chunk->geometryCount; j++) {
-            cache.hitGroupNames.push_back(groupNames != nullptr && j < groupNames->size() ? &(*groupNames)[j]
-                                                                                        : &kDefaultGroup);
-            cache.rayQueryGroups.push_back(rayQueryGroup(*cache.hitGroupNames.back()));
-            cache.indexAddresses.push_back((*chunk->indexBufferAddresses)[j]);
-            cache.positionAddresses.push_back((*chunk->positionBufferAddresses)[j]);
-            cache.materialAddresses.push_back((*chunk->materialBufferAddresses)[j]);
+            const std::string &name = groupNames != nullptr && j < groupNames->size() ? (*groupNames)[j] : kDefaultGroup;
+            cache.addGeometry(&name, rayQueryGroup(name), (*chunk->indexBufferAddresses)[j],
+                              (*chunk->positionBufferAddresses)[j], (*chunk->materialBufferAddresses)[j]);
         }
-        geometryBase += chunk->geometryCount;
-        sbtOffset += chunk->geometryCount + 1;
-    }
-    if (cache.lodStart == ~size_t(0)) cache.lodStart = cache.instances.size();
+    };
 
+    Chunks::SlotChanges changes = chunks.takeSlotChanges();
+    if (changes.all || changes.since != cache.contentVersion || cache.slotCount != slots.size()) {
+        cache.clear();
+        for (size_t i = 0; i < slots.size(); i++) addSlot(i);
+    } else {
+        std::swap(static_cast<ChunkList &>(cache), previousChunks_);
+        cache.replace(previousChunks_, changes.slots, addSlot);
+    }
+
+    cache.lodStart = cache.firstFrom(gridCount);
     cache.contentVersion = version;
     cache.slotCount = slots.size();
     cache.generation++;
@@ -545,7 +535,7 @@ void WorldPrepareContext::addChunkInstances(const WorldPrepare::ChunkCache &cach
             }
         }
         tlasBuilder_->add(translation(tx, ty, tz), static_cast<uint32_t>(i), mask, instance.sbtOffset, flags,
-                          instance.blas->address());
+                          instance.blasAddress);
 
         // Chunks do not move: last frame's transform is this frame's.
         glm::mat4 objectToWorld(1.0f);

@@ -222,7 +222,14 @@ class Chunks : public SharedObject<Chunks> {
 
     // Bumped whenever any slot's geometry is replaced or dropped, so per-frame work can cache what depends on it.
     uint64_t contentVersion() const;
-    void bumpContentVersion();
+    // The slots that made contentVersion go up since this was last asked, at `since`; every slot when `all`. For the one
+    // list kept of them (WorldPrepare), which then only does those again. Call under mutex().
+    struct SlotChanges {
+        uint64_t since = 0;
+        bool all = true;
+        std::vector<int64_t> slots;
+    };
+    SlotChanges takeSlotChanges();
     // Bumped only when visible section geometry changes (reset, install or clear), ignoring background BLAS compactions.
     uint64_t geometryVersion() const;
     void bumpGeometryVersion();
@@ -289,7 +296,10 @@ class Chunks : public SharedObject<Chunks> {
     void dropQueuedBuild(int64_t id);
     void takeQueuedBuilds(uint32_t count, glm::vec3 cameraPos, std::vector<std::shared_ptr<ChunkBuildData>> &out);
     bool swapIn(ChunkBuildData &data);
-    void clearSlot(Chunk1 &slot);
+    void clearSlot(int64_t id);
+    // What the slot draws was replaced or dropped, or everything was.
+    void slotChanged(int64_t id);
+    void everySlotChanged();
     void storePackedData(int64_t id, const ChunkPackedData &entry);
     void updateLightNeighbours(int64_t id);
     uint32_t lightNeighboursOf(const ChunkPackedData &entry) const;
@@ -302,6 +312,7 @@ class Chunks : public SharedObject<Chunks> {
 
     std::recursive_mutex mutex_;
     std::atomic<uint64_t> contentVersion_{0};
+    SlotChanges slotChanges_;
     std::atomic<uint64_t> geometryVersion_{0};
     std::mutex lightChangesMutex_;
     // The last is kept for the time of day.

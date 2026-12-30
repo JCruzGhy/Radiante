@@ -59,8 +59,22 @@ uint64_t Chunks::contentVersion() const {
     return contentVersion_.load(std::memory_order_acquire);
 }
 
-void Chunks::bumpContentVersion() {
+void Chunks::slotChanged(int64_t id) {
     contentVersion_.fetch_add(1, std::memory_order_acq_rel);
+    if (slotChanges_.all) return;
+    slotChanges_.slots.push_back(id);
+    // Nobody asks while the world is not traced.
+    if (slotChanges_.slots.size() > chunks_.size()) everySlotChanged();
+}
+
+void Chunks::everySlotChanged() {
+    contentVersion_.fetch_add(1, std::memory_order_acq_rel);
+    slotChanges_.all = true;
+    slotChanges_.slots.clear();
+}
+
+Chunks::SlotChanges Chunks::takeSlotChanges() {
+    return std::exchange(slotChanges_, {.since = contentVersion(), .all = false});
 }
 
 std::array<glm::vec4, 4> Chunks::lightChanges(const glm::dvec3 &cameraPos, uint32_t framesSinceTimeSet) {
@@ -139,7 +153,7 @@ void Chunks::reset(uint32_t numChunks, uint32_t sizeX, uint32_t sizeY, uint32_t 
     chunkPackedDataRevision_++;
     chunkPackedDataUploaded_.clear();
     if (Renderer::options.collectChunkEmission) allocateChunkPackedDataBuffers();
-    bumpContentVersion();
+    everySlotChanged();
     bumpGeometryVersion();
 
     chunkBuildScheduler_ = makeScheduler();
@@ -198,7 +212,7 @@ void Chunks::invalidateChunk(int id) {
     dropQueuedBuild(id);
     windSlots_.erase(id);
     Chunk1 &slot = *chunks_[id];
-    clearSlot(slot);
+    clearSlot(id);
     storePackedData(id, {.x = slot.x, .y = slot.y, .z = slot.z, .geometryCount = 0});
 }
 
@@ -211,7 +225,7 @@ void Chunks::relocateChunk(int id, int x, int y, int z) {
     slot.x = x;
     slot.y = y;
     slot.z = z;
-    clearSlot(slot);
+    clearSlot(id);
     storePackedData(id, {.x = x, .y = y, .z = z, .geometryCount = 0});
 }
 
@@ -347,7 +361,6 @@ void Chunks::compactFinishedBlases(std::shared_ptr<gpu::CommandBuffer> commandBu
     auto device = framework->device();
     auto vma = framework->vma();
     VkDeviceSize compactedBytes = 0;
-    bool compactedAny = false;
     for (const ChunkCompaction &pending : pendingCompactions_) {
         // Only slots still showing the structure that was built; anything rebuilt or dropped since is skipped.
         if (!validSlot(pending.chunkId) || chunks_[pending.chunkId]->blas != pending.source) continue;
@@ -364,12 +377,10 @@ void Chunks::compactFinishedBlases(std::shared_ptr<gpu::CommandBuffer> commandBu
 
         chunks_[pending.chunkId]->blas = std::move(compacted);
         compactedBytes += pending.compactedSize;
-        compactedAny = true;
+        slotChanged(pending.chunkId);
     }
     // The sources go now; destroying a structure waits for the frames that may still trace it.
     pendingCompactions_.clear();
-    if (!compactedAny) return;
-    bumpContentVersion();
     devBytes[3] += compactedBytes;
 }
 
@@ -536,7 +547,7 @@ bool Chunks::swapIn(ChunkBuildData &data) {
         windSlots_.erase(data.id);
     }
     if (slot.occupiedFlag != nullptr) *slot.occupiedFlag = slot.blas != nullptr ? 1 : 0;
-    bumpContentVersion();
+    slotChanged(data.id);
     bumpGeometryVersion();
 
     storePackedData(data.id, {.x = slot.x,
@@ -549,14 +560,15 @@ bool Chunks::swapIn(ChunkBuildData &data) {
     return true;
 }
 
-void Chunks::clearSlot(Chunk1 &slot) {
+void Chunks::clearSlot(int64_t id) {
+    Chunk1 &slot = *chunks_[id];
     slot.lastUpdate = Clock::now();
     // Takes a version of its own, so that no build handed over before this is swapped in after it.
     slot.blasVersion = slot.latestVersion++;
     retireDrawn(slot);
     slot.geometryCount = 0;
     if (slot.occupiedFlag != nullptr) *slot.occupiedFlag = 0;
-    bumpContentVersion();
+    slotChanged(id);
     bumpGeometryVersion();
 }
 
