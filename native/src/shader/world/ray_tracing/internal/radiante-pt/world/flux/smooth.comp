@@ -16,6 +16,9 @@
 #    define FLUX_TO FLUX_SOFT_B
 #endif
 
+// How many frames of light a cell needs before only its nearest neighbours are asked.
+const float KNOWN_FRAMES = 32.0;
+
 void main() {
     ivec2 cell = ivec2(gl_GlobalInvocationID.xy);
     ivec2 cells = fluxSoftSize();
@@ -24,7 +27,14 @@ void main() {
     vec4 place = imageLoad(fluxSoftImage, ivec3(cell, FLUX_SOFT_PLACE));
     if (light.a > 0.0) {
         vec3 normal = fluxPlaceNormal(place);
-        float off = fluxReachOff(place.xyz) * (1.0 + 0.5 * float(FLUX_STEP));
+        int reach = FLUX_STEP;
+#if FLUX_STEP == 1
+        // What has just come into the picture has found little, and in a dark room the few bright finds stood on its walls as
+        // blotches after every turn. As the next frame goes on from this pass, asking further out in some frames than in others
+        // spreads them over a wide patch, at no cost.
+        if (light.a < KNOWN_FRAMES) { reach += 2 * int(worldUBO.frameCounter % 4u); }
+#endif
+        float off = fluxReachOff(place.xyz) * (1.0 + 0.5 * float(reach));
         float level = luminance709(light.rgb);
         // The fewer frames it was gathered over, the less a difference says. It is measured by the brighter of the two, so that
         // both think the same of each other: measured by its own light, a dim cell turned away one that had found the window,
@@ -34,7 +44,7 @@ void main() {
         float weights = 1.0;
         [[dont_unroll]] for (int i = 0; i < 9; i++) {
             ivec2 way = ivec2(i % 3, i / 3) - 1;
-            ivec2 tap = cell + way * FLUX_STEP;
+            ivec2 tap = cell + way * reach;
             if (i == 4 || any(lessThan(tap, ivec2(0))) || any(greaterThanEqual(tap, cells))) { continue; }
             vec4 other = imageLoad(fluxSoftImage, ivec3(tap, FLUX_FROM));
             vec4 there = imageLoad(fluxSoftImage, ivec3(tap, FLUX_SOFT_PLACE));
