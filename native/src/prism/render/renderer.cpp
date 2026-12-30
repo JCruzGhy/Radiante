@@ -6,6 +6,7 @@
 #include "prism/render/textures.hpp"
 #include "prism/render/world.hpp"
 
+#include <algorithm>
 #include <stdexcept>
 
 std::filesystem::path Renderer::folderPath{};
@@ -67,6 +68,11 @@ void Renderer::closeView(uint32_t view) {
 
 bool Renderer::isOpen(uint32_t view) const {
     return view < views_.size() && views_[view].framework != nullptr;
+}
+
+bool Renderer::isSplit() const {
+    return std::any_of(views_.begin() + prism::view::MAIN + 1, views_.end(),
+                       [](const RenderView &view) { return view.framework != nullptr; });
 }
 
 std::vector<std::shared_ptr<Framework>> Renderer::frameworks() const {

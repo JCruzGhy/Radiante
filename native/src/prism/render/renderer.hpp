@@ -62,6 +62,8 @@ class Renderer : public Singleton<Renderer> {
     void openView(uint32_t view);
     void closeView(uint32_t view);
     bool isOpen(uint32_t view) const;
+    // Whether a view besides the main one is open.
+    bool isSplit() const;
     // Every open view's, the main one's first.
     std::vector<std::shared_ptr<Framework>> frameworks() const;
 

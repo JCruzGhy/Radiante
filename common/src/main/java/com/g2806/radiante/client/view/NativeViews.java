@@ -1,6 +1,10 @@
 package com.g2806.radiante.client.view;
 
+import com.g2806.radiante.api.RadianteViews;
+import com.g2806.radiante.client.photo.PhotoMode;
 import com.g2806.radiante.client.proxy.vulkan.RendererProxy;
+import com.g2806.radiante.client.render.FrameGeneration;
+import net.minecraft.client.Minecraft;
 
 /** The renderer's side of the views. Does nothing until the renderer runs: a game on OpenGL and the tests have none. */
 public final class NativeViews {
@@ -32,5 +36,16 @@ public final class NativeViews {
         if (running) {
             RendererProxy.closeView(view);
         }
+    }
+
+    /** A second camera came, or the last one but the main went. Generated frames and Photo Mode are for one alone. */
+    public static void onSplitChanged() {
+        if (!running) {
+            return;
+        }
+        if (RadianteViews.isSplit() && PhotoMode.isActive()) {
+            PhotoMode.leave(Minecraft.getInstance(), null);
+        }
+        FrameGeneration.pushGeneratedFrames();
     }
 }

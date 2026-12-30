@@ -1,5 +1,6 @@
 package com.g2806.radiante.client.render;
 
+import com.g2806.radiante.api.RadianteViews;
 import com.g2806.radiante.client.RadianteClient;
 import com.g2806.radiante.client.hdr.HdrDisplay;
 import com.g2806.radiante.client.option.Options;
@@ -39,7 +40,7 @@ public final class FrameGeneration {
      */
     public static boolean isActive() {
         return active && !HdrDisplay.isActive() && !com.g2806.radiante.client.photo.PhotoMode.isActive()
-            && RadianteRenderer.isRayTracingEnabled();
+            && RadianteRenderer.isRayTracingEnabled() && !RadianteViews.isSplit();
     }
 
     /** How many frames this GPU can generate per rendered one; 0 when it cannot. */
@@ -114,11 +115,12 @@ public final class FrameGeneration {
 
     /**
      * Hands the renderer the frames to generate: none while HDR output runs, which presents its own way, so it does
-     * not keep the world frame's images for a generation that never comes. Called again when HDR starts or stops.
+     * not keep the world frame's images for a generation that never comes. Called again when HDR starts or stops, and
+     * when the screen is split: a generated frame moves the whole window by one camera.
      */
     public static void pushGeneratedFrames() {
         try {
-            RendererProxy.setGeneratedFrames(HdrDisplay.isActive() ? 0 : requestedFrames);
+            RendererProxy.setGeneratedFrames(HdrDisplay.isActive() || RadianteViews.isSplit() ? 0 : requestedFrames);
         } catch (UnsatisfiedLinkError e) {
             // No renderer: nothing to tell.
         }

@@ -1,5 +1,6 @@
 package com.g2806.radiante.client.photo;
 
+import com.g2806.radiante.api.RadianteViews;
 import com.g2806.radiante.client.RadianteClient;
 import com.g2806.radiante.client.gui.PhotoModeScreen;
 import com.g2806.radiante.client.pipeline.Pipeline;
@@ -106,7 +107,8 @@ public final class PhotoMode {
 
     /** Enters Photo Mode when ray tracing is running in a loaded world. */
     public static boolean enter(Minecraft minecraft) {
-        if (!RadianteRenderer.isRayTracingEnabled() || minecraft.level == null || minecraft.player == null) {
+        if (!RadianteRenderer.isRayTracingEnabled() || minecraft.level == null || minecraft.player == null
+            || RadianteViews.isSplit()) {
             return false;
         }
         if (active) {
@@ -194,7 +196,7 @@ public final class PhotoMode {
     }
 
     /** Ends Photo Mode for the player, with a line over the hotbar saying why (null for none). */
-    static void leave(Minecraft minecraft, String messageKey) {
+    public static void leave(Minecraft minecraft, String messageKey) {
         // Closing the screen leaves Photo Mode (PhotoModeScreen.removed); a script may have it on without one.
         if (minecraft.gui.screen() instanceof PhotoModeScreen) {
             minecraft.gui.setScreen(null);

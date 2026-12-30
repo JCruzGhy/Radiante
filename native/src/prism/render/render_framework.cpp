@@ -423,10 +423,10 @@ void Framework::recordAfterWorld(FrameworkContext &context,
     // What Minecraft's target receives: frame generation and HDR output compare its final image against it.
     const std::shared_ptr<gpu::DeviceLocalImage> &shown = upscaled != nullptr ? upscaled : output;
 
-    // Frame generation reads the finished world image plus the depth and motion vectors behind it. It and HDR output work
-    // on Minecraft's own camera, never on another view.
-    const bool main = view_ == prism::view::MAIN;
-    if (main && worldPipeline != nullptr && output != nullptr) {
+    // Frame generation reads the finished world image plus the depth and motion vectors behind it. It and HDR output take
+    // the window for one camera's: with several they get nothing, and HDR output shows the picture as it was tone mapped.
+    const bool split = Renderer::instance().isSplit();
+    if (!split && worldPipeline != nullptr && output != nullptr) {
         const int motionSlot = framegen::FrameGeneration::motionVectorSlot();
         if (depthSlot >= 0 && motionSlot >= 0) {
             framegen::NativeFrameGeneration::instance().captureWorldFrame(
@@ -445,7 +445,7 @@ void Framework::recordAfterWorld(FrameworkContext &context,
                        worldPipeline->sharedImage(context.frameIndex, static_cast<uint32_t>(depthSlot)), overlayDepth_,
                        width, height, context.frameIndex);
     }
-    if (main) HdrOutput::instance().noteWorldFrame(worldContext, upscaled);
+    HdrOutput::instance().noteWorldFrame(split ? nullptr : worldContext, upscaled);
 }
 
 std::shared_ptr<gpu::ExternalImage> Framework::fuseTarget(VkImage image,

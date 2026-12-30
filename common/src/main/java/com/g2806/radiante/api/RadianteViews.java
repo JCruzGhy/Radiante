@@ -34,6 +34,7 @@ public final class RadianteViews {
         int view = OPEN.nextClearBit(MAIN);
         NativeViews.open(view);
         OPEN.set(view);
+        NativeViews.onSplitChanged();
         return view;
     }
 
@@ -49,6 +50,11 @@ public final class RadianteViews {
         return current;
     }
 
+    /** Whether there is a view besides the main one. What works on one camera for the whole window is off meanwhile. */
+    public static boolean isSplit() {
+        return OPEN.cardinality() > 1;
+    }
+
     /** Forgets a view and frees what it kept. The main one is selected if this one was. */
     public static void close(int view) {
         requireOpen(view);
@@ -61,6 +67,7 @@ public final class RadianteViews {
         select(next);
         OPEN.clear(view);
         NativeViews.close(view);
+        NativeViews.onSplitChanged();
     }
 
     private static void requireOpen(int view) {
