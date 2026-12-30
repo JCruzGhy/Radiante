@@ -71,6 +71,7 @@ export VK_LAYER_PATH='C:\rtb\VulkanSDK\Bin' VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_
 Lo que encuentre queda en `C:\rtb\validation\log.txt`. En esa carpeta está también su configuración, que calla un aviso de Minecraft al presentar dos veces el mismo
 fotograma: sin eso, el juego se cierra al crear un mundo.
 
-## Qué no lleva
+## Para jugar, no solo para probar
 
-Lo único que no lleva es el paquete de shaders ya compilados que añade el autor al publicar. Sin él, la primera vez que se abre el juego tarda más.
+Con `release` en lugar de `test`, el motor lleva además los shaders ya compilados, como el que publica el autor. Así la primera vez que se abre el juego no hay que
+esperarlos. Tarda unos 40 segundos.
