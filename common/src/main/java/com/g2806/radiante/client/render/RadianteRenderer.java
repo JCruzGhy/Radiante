@@ -278,6 +278,7 @@ public final class RadianteRenderer {
 
         startStep("native renderer and its modules");
         active = true;
+        com.g2806.radiante.client.view.NativeViews.setRunning(true);
         phone = rayQueries;
         GpuCrashGuard.start(com.g2806.radiante.client.RadianteClient.radianceDir);
         // Safe mode generates no frames either; the option itself is left as saved.
@@ -338,7 +339,8 @@ public final class RadianteRenderer {
             active = false;
             GpuCrashGuard.onCleanClose();
             com.g2806.radiante.client.compat.distanthorizons.DistantHorizonsCompat.shutdown();
-            ChunkManager.shutdown();
+            ChunkManager.shutdownAll();
+            com.g2806.radiante.client.view.NativeViews.setRunning(false);
             RendererProxy.close();
         }
         return true;
@@ -492,13 +494,13 @@ public final class RadianteRenderer {
             TracedTextureDetail.reloadIfChanged(minecraft);
             EmissionTiles.registerIfNeeded(minecraft);
             BiomeAmbiance.reloadPackFogIfNeeded(minecraft);
-            ChunkManager.applyImportantUploads();
+            ChunkManager.here().applyImportantUploads();
             EntityManager.render(minecraft, levelRenderState);
             DevProfiler.mark(4);
 
             // Vanilla's "loading terrain" screen waits for the section under the player to be compiled.
             Runnable compiledCallback = levelRenderState.playerCompiledSectionCallback;
-            if (compiledCallback != null && ChunkManager.isSectionReady(cameraState.blockPos)) {
+            if (compiledCallback != null && ChunkManager.here().isSectionReady(cameraState.blockPos)) {
                 compiledCallback.run();
             }
 
@@ -914,7 +916,7 @@ public final class RadianteRenderer {
                 ((com.g2806.radiante.client.render.LevelExtractorAccess) minecraft.levelExtractor)
                     .radiante$sectionUpdateTracker();
             if (tracker != null) {
-                ChunkManager.update(minecraft.level, tracker, SectionPos.of(cameraPos));
+                ChunkManager.here().update(minecraft.level, tracker, SectionPos.of(cameraPos));
             }
         }
     }

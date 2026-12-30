@@ -1,7 +1,10 @@
 package com.g2806.radiante.client.render;
 
+import com.g2806.radiante.api.RadianteViews;
 import com.g2806.radiante.client.option.Options;
+import com.g2806.radiante.client.proxy.vulkan.RendererProxy;
 import com.g2806.radiante.client.proxy.world.ChunkProxy;
+import com.g2806.radiante.client.view.PerView;
 import com.g2806.radiante.compat.VersionCompat;
 import it.unimi.dsi.fastutil.longs.Long2ByteOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongArrayList;
@@ -42,8 +45,12 @@ import static com.g2806.radiante.client.render.BlockKinds.*;
 /**
  * Compiles world sections into the renderer's PBR geometry. Sections are laid out exactly like Minecraft's
  * rotating section grid so the shaders can look a chunk up from a section coordinate.
+ *
+ * <p>Every view has one: its camera stands somewhere else, and maybe in another world.
  */
 public final class ChunkManager {
+    private static final PerView<ChunkManager> VIEWS = new PerView<>(ChunkManager::new, ChunkManager::shutdown);
+
     /** Blocks a quad lying on another's plane is lifted: enough for the tracer to tell them apart, too little to see. */
     static final float COPLANAR_LIFT = 0.0008f;
     /** How many faces per direction a block's quads are compared against for layers (stackedOnEarlierFace). */
@@ -67,58 +74,72 @@ public final class ChunkManager {
 
     static final ThreadLocal<SectionCompileScratch> SCRATCH = ThreadLocal.withInitial(SectionCompileScratch::new);
 
-    static ExecutorService executor;
-    static final AtomicInteger pendingBuilds = new AtomicInteger();
+    ExecutorService executor;
+    /** The builds of this grid. The next one counts its own, so one that ends late is not taken off them. */
+    volatile AtomicInteger pendingBuilds = new AtomicInteger();
+    private final int view = RadianteViews.current();
+    /** The world the sections are of; read by the section builders. */
+    private volatile ClientLevel level;
     /** Section uploads hold the read lock; replacing the section grid takes the write lock. */
-    static final ReentrantReadWriteLock GRID_LOCK = new ReentrantReadWriteLock();
-    static volatile int generation;
+    final ReentrantReadWriteLock GRID_LOCK = new ReentrantReadWriteLock();
+    volatile int generation;
 
     // Written when the grid is replaced (render thread, under the write lock) and read by the section builders.
-    static volatile int gridSizeXZ;
-    static volatile int gridSizeY;
-    static volatile int minSectionY;
-    static final LongOpenHashSet compiledSections = new LongOpenHashSet();
+    volatile int gridSizeXZ;
+    volatile int gridSizeY;
+    volatile int minSectionY;
+    final LongOpenHashSet compiledSections = new LongOpenHashSet();
     /** Columns whose sections changed since {@link #updateLodCoverage} last looked; guarded by compiledSections. */
-    static final LongOpenHashSet dirtyColumns = new LongOpenHashSet();
+    final LongOpenHashSet dirtyColumns = new LongOpenHashSet();
     /** Columns {@link #isColumnBuilt} held for when last looked at; guarded by compiledSections. */
-    static final LongOpenHashSet builtColumns = new LongOpenHashSet();
-    static boolean coverageDirty = true;
-    static int coverageOriginX = Integer.MIN_VALUE;
-    static int coverageOriginZ = Integer.MIN_VALUE;
-    static int coverageSize;
-    static boolean forceAllDirty;
+    final LongOpenHashSet builtColumns = new LongOpenHashSet();
+    boolean coverageDirty = true;
+    int coverageOriginX = Integer.MIN_VALUE;
+    int coverageOriginZ = Integer.MIN_VALUE;
+    int coverageSize;
+    boolean forceAllDirty;
     /** Whether block faces keep vanilla's face shading in their colour (RtAttributes.FACE_SHADING_ATTRIBUTE). */
-    static volatile boolean faceShading = true;
+    volatile boolean faceShading = true;
     /**
      * Whether foliage is meshed with wind codes (RtAttributes.WIND_ATTRIBUTE). Without them nothing sways, and the
      * renderer neither moves nor refits anything: the wind costs nothing while it is off.
      */
-    static volatile boolean wind;
+    volatile boolean wind;
     /** Frost is laid on glass where it snows (GlassFrost), and the glass Seamless Glass joins into sheets. */
-    static volatile boolean glassFrost;
-    static volatile boolean seamlessBlocks;
-    static volatile boolean seamlessPanes;
+    volatile boolean glassFrost;
+    volatile boolean seamlessBlocks;
+    volatile boolean seamlessPanes;
     /**
      * Newest build handed out for each section. A synchronous rebuild can overtake an older one still running in
      * the background, and the older one must not land on top of it afterwards.
      */
-    static final java.util.concurrent.ConcurrentHashMap<Long, Integer> latestBuild =
+    final java.util.concurrent.ConcurrentHashMap<Long, Integer> latestBuild =
         new java.util.concurrent.ConcurrentHashMap<>();
-    static final AtomicInteger buildSequence = new AtomicInteger();
+    final AtomicInteger buildSequence = new AtomicInteger();
     /**
      * The section each grid slot currently holds. Builds are queued faster than they run, so after a teleport the
      * queue is still full of sections from where the player was; by the time one of those finishes, its slot belongs
      * to a section at the new location. Checking ownership drops that work before it is compiled, and stops a late
      * one from writing the old area back into a slot that now stands somewhere else.
      */
-    static java.util.concurrent.atomic.AtomicLongArray slotOwner =
+    java.util.concurrent.atomic.AtomicLongArray slotOwner =
         new java.util.concurrent.atomic.AtomicLongArray(0);
     static final long NO_OWNER = Long.MIN_VALUE;
 
     private ChunkManager() {
     }
 
-    public static synchronized void onTrackerCreated(SectionUpdateTracker tracker, int renderDistance, int minSection,
+    /** The selected view's. */
+    public static ChunkManager here() {
+        return VIEWS.get();
+    }
+
+    /** Before the renderer closes. */
+    public static void shutdownAll() {
+        VIEWS.forEach(ChunkManager::shutdown);
+    }
+
+    public synchronized void onTrackerCreated(SectionUpdateTracker tracker, int renderDistance, int minSection,
         int maxSection) {
         shutdown();
         GRID_LOCK.writeLock().lock();
@@ -130,7 +151,7 @@ public final class ChunkManager {
         }
     }
 
-    static void resetGrid(int renderDistance, int minSection, int maxSection) {
+    void resetGrid(int renderDistance, int minSection, int maxSection) {
         gridSizeXZ = renderDistance * 2 + 1;
         gridSizeY = maxSection - minSection + 1;
         minSectionY = minSection;
@@ -150,7 +171,10 @@ public final class ChunkManager {
         }
         forceAllDirty = true;
         executor = Executors.newFixedThreadPool(Math.max(1, Options.chunkBuildingThreads), runnable -> {
-            Thread thread = new Thread(runnable, "Radiante Section Builder");
+            Thread thread = new Thread(() -> {
+                RendererProxy.selectView(this.view);
+                runnable.run();
+            }, "Radiante Section Builder");
             thread.setDaemon(true);
             // Below the render thread, so a burst of loading chunks costs load time rather than frame rate.
             thread.setPriority(Thread.NORM_PRIORITY - 2);
@@ -160,8 +184,10 @@ public final class ChunkManager {
             minSection);
     }
 
-    public static synchronized void shutdown() {
-        RadianteRenderer.resetLevelFrames();
+    public synchronized void shutdown() {
+        if (this.view == RadianteViews.MAIN) {
+            RadianteRenderer.resetLevelFrames();
+        }
         // Builder threads upload under the read lock and check the generation first. Bumping it under the write
         // lock waits out any upload in flight and turns away every later one, so none reaches a renderer that is
         // being torn down; one did on quitting, and the game died in native code.
@@ -175,16 +201,16 @@ public final class ChunkManager {
         } finally {
             GRID_LOCK.writeLock().unlock();
         }
-        pendingBuilds.set(0);
+        pendingBuilds = new AtomicInteger();
     }
 
     /** Bumped whenever the renderer's slots are replaced; geometry uploaded under an older one is gone. */
     /** Section builds queued and not finished, for F3. */
-    public static int pendingBuilds() {
+    public int pendingBuilds() {
         return pendingBuilds.get();
     }
 
-    public static int generation() {
+    public int generation() {
         return generation;
     }
 
@@ -193,7 +219,7 @@ public final class ChunkManager {
      * to it. Dropped when the slots were replaced since {@code expectedGeneration}. The vertex blocks stay the
      * caller's to free.
      */
-    public static void submitExtraGeometry(int expectedGeneration, int extraIndex, BlockPos origin,
+    public void submitExtraGeometry(int expectedGeneration, int extraIndex, BlockPos origin,
         int[] geometryTypes, String[] names, int atlasId, int[] vertexCounts, long[] vertices) {
         if (extraIndex < 0 || extraIndex >= EXTRA_SLOTS) {
             throw new IllegalArgumentException("extra slot " + extraIndex);
@@ -210,7 +236,7 @@ public final class ChunkManager {
     }
 
     /** Whether the renderer draws the latest geometry handed to this extra slot (no build of it still pending). */
-    public static boolean isExtraSlotCurrent(int expectedGeneration, int extraIndex) {
+    public boolean isExtraSlotCurrent(int expectedGeneration, int extraIndex) {
         GRID_LOCK.readLock().lock();
         try {
             return expectedGeneration == generation && executor != null
@@ -221,7 +247,7 @@ public final class ChunkManager {
     }
 
     /** Empties one of the {@link #EXTRA_SLOTS}. */
-    public static void clearExtraSlot(int expectedGeneration, int extraIndex) {
+    public void clearExtraSlot(int expectedGeneration, int extraIndex) {
         GRID_LOCK.readLock().lock();
         try {
             if (expectedGeneration == generation && executor != null) {
@@ -232,7 +258,7 @@ public final class ChunkManager {
         }
     }
 
-    static int extraSlotBase() {
+    int extraSlotBase() {
         return gridSizeXZ * gridSizeXZ * gridSizeY;
     }
 
@@ -274,11 +300,12 @@ public final class ChunkManager {
         }
     }
 
+    /** In every view: an option changed that shows in the terrain. */
     public static void markAllDirty() {
-        forceAllDirty = true;
+        VIEWS.forEach(each -> each.forceAllDirty = true);
     }
 
-    public static int slotOf(long sectionNode) {
+    public int slotOf(long sectionNode) {
         int gridX = Math.floorMod(SectionPos.x(sectionNode), gridSizeXZ);
         int gridY = SectionPos.y(sectionNode) - minSectionY;
         int gridZ = Math.floorMod(SectionPos.z(sectionNode), gridSizeXZ);
@@ -292,15 +319,15 @@ public final class ChunkManager {
      * Sections whose tracker state changed since the last frame: made dirty by a block change, or scrolled into view
      * by the tracker's rotating grid. Filled from {@code SectionDirtyStateMixin}.
      */
-    static final LongArrayList CHANGED = new LongArrayList();
+    final LongArrayList CHANGED = new LongArrayList();
     /** Dirty sections still waiting to be built, typically because their neighbours are not loaded yet. */
-    static final LongOpenHashSet pendingDirty = new LongOpenHashSet();
+    final LongOpenHashSet pendingDirty = new LongOpenHashSet();
     /** Per frame: whether all chunks around a column are loaded. All sections of a column share the answer. */
-    static final Long2ByteOpenHashMap columnReady = new Long2ByteOpenHashMap();
-    static long[] readyNodes = new long[256];
-    static long[] readyKeys = new long[256];
+    final Long2ByteOpenHashMap columnReady = new Long2ByteOpenHashMap();
+    long[] readyNodes = new long[256];
+    long[] readyKeys = new long[256];
 
-    public static void onSectionChanged(long sectionNode) {
+    public void onSectionChanged(long sectionNode) {
         // Nothing drains the list while the renderer is off for good, so it would only grow.
         if (!RadianteRenderer.isActive()) {
             return;
@@ -310,7 +337,7 @@ public final class ChunkManager {
         }
     }
 
-    static long[] drainChanged() {
+    long[] drainChanged() {
         synchronized (CHANGED) {
             long[] nodes = CHANGED.toLongArray();
             CHANGED.clear();
@@ -325,11 +352,12 @@ public final class ChunkManager {
      * over ten milliseconds at a 32 chunk render distance, most of it re-checking the neighbours of sections at the
      * edge of the loaded area that could not be built yet anyway.
      */
-    public static void update(ClientLevel level, SectionUpdateTracker tracker, SectionPos cameraSection) {
+    public void update(ClientLevel level, SectionUpdateTracker tracker, SectionPos cameraSection) {
         if (executor == null || level == null) {
             return;
         }
 
+        this.level = level;
         ChunkProxy.updateSectionPos(cameraSection.x(), cameraSection.y(), cameraSection.z());
 
         boolean shading = com.g2806.radiante.client.pipeline.PipelineSettings.isShaderPackToggleOn(
@@ -434,6 +462,7 @@ public final class ChunkManager {
         // Taking more than the builders can work through only moves that cost into the frame and leaves a backlog
         // that goes stale the moment the player moves on, so the queue is kept a few sections deep per builder.
         int backlogLimit = Math.max(8, Options.chunkBuildingThreads * 4);
+        AtomicInteger pendingBuilds = this.pendingBuilds;
         for (int i = 0; i < readyCount; i++) {
             if (snapshots >= MAX_REGION_SNAPSHOTS_PER_FRAME || pendingBuilds.get() >= backlogLimit) {
                 break;
@@ -482,7 +511,7 @@ public final class ChunkManager {
     }
 
     /** Points a grid slot at the section now occupying it, dropping whatever the old section left there. */
-    static void relocateIfMoved(long node, boolean[] relocating) {
+    void relocateIfMoved(long node, boolean[] relocating) {
         int slot = slotOf(node);
         if (slot < 0 || slot >= slotOwner.length() || slotOwner.get(slot) == node) {
             return;
@@ -523,8 +552,7 @@ public final class ChunkManager {
     }
 
     /** Whether it snows at a block: where glass frosts over (GlassFrost). False when the biome cannot be read. */
-    private static boolean snowsAt(Minecraft minecraft, BlockPos pos) {
-        ClientLevel level = minecraft.level;
+    private static boolean snowsAt(ClientLevel level, BlockPos pos) {
         if (level == null) {
             return false;
         }
@@ -550,17 +578,17 @@ public final class ChunkManager {
         return SectionPos.of(sectionNode).center().distSqr(cameraBlock);
     }
 
-    static boolean ownsSlot(int slot, long sectionNode) {
+    boolean ownsSlot(int slot, long sectionNode) {
         java.util.concurrent.atomic.AtomicLongArray owners = slotOwner;
         return slot >= 0 && slot < owners.length() && owners.get(slot) == sectionNode;
     }
 
-    static boolean isLatestBuild(long sectionNode, int sequence) {
+    boolean isLatestBuild(long sectionNode, int sequence) {
         Integer latest = latestBuild.get(sectionNode);
         return latest == null || latest == sequence;
     }
 
-    static void compile(int slot, long sectionNode, RenderSectionRegion region, boolean important,
+    void compile(int slot, long sectionNode, RenderSectionRegion region, boolean important,
         int buildGeneration, int sequence) {
         // Queued before a teleport or superseded by a newer build: compiling it would only delay the sections that
         // are actually around the player.
@@ -708,7 +736,7 @@ public final class ChunkManager {
                 scratch.wallTorch = blockState.is(Blocks.REDSTONE_WALL_TORCH);
                 scratch.torchHalo = blockState.is(Blocks.REDSTONE_TORCH) || scratch.wallTorch;
                 scratch.collectPanel = blockState.is(BlockTags.DOORS) || blockState.is(BlockTags.TRAPDOORS);
-                scratch.collectFrost = glassFrost && scratch.blockIsGlass && snowsAt(minecraft, pos);
+                scratch.collectFrost = glassFrost && scratch.blockIsGlass && snowsAt(this.level, pos);
                 scratch.panelQuads.clear();
                 java.util.Arrays.fill(scratch.facesSeen, 0);
                 int sx = SectionPos.sectionRelative(pos.getX());
@@ -785,7 +813,7 @@ public final class ChunkManager {
     }
 
     /** How many sections the renderer holds geometry for. Minecraft's own count reads zero while it is off. */
-    public static int compiledSectionCount() {
+    public int compiledSectionCount() {
         synchronized (compiledSections) {
             return compiledSections.size();
         }
@@ -797,17 +825,17 @@ public final class ChunkManager {
      * again trickle in the whole time a world is open, and waiting for that list to empty would be waiting for
      * something that never happens.
      */
-    public static boolean hasBuiltEverything() {
+    public boolean hasBuiltEverything() {
         return pendingBuilds.get() == 0;
     }
 
     /** True once the section covering this position has been handed to the renderer. */
-    public static boolean isSectionReady(BlockPos pos) {
+    public boolean isSectionReady(BlockPos pos) {
         return isSectionReady(SectionPos.asLong(pos));
     }
 
     /** Whether the renderer has built any section of this chunk column yet. */
-    public static boolean isColumnBuilt(int chunkX, int chunkZ) {
+    public boolean isColumnBuilt(int chunkX, int chunkZ) {
         // Built from the bottom up to sea level at least, with nothing missing below the highest section built.
         // Any one section built used to count: the sea floor came in before the water above it, and the far
         // terrain standing in was dropped too soon, leaving a ring of bare, dark sea floor round the loaded area.
@@ -846,7 +874,7 @@ public final class ChunkManager {
      * chunks loading in and out, which is what left it lagging behind (holes, or both drawn) when moving fast. Only
      * the columns whose sections changed are looked at again.
      */
-    public static void updateLodCoverage(int cameraChunkX, int cameraChunkZ) {
+    public void updateLodCoverage(int cameraChunkX, int cameraChunkZ) {
         int size = Math.min(gridSizeXZ + 2, 256);
         if (size <= 2) {
             return;
@@ -884,7 +912,7 @@ public final class ChunkManager {
         ChunkProxy.setLodCoverage(originX, originZ, size, words);
     }
 
-    static boolean isSectionReady(long node) {
+    boolean isSectionReady(long node) {
         synchronized (compiledSections) {
             return compiledSections.contains(node);
         }
@@ -896,7 +924,7 @@ public final class ChunkManager {
      * acceleration structure be built from buffers that were never filled, so they are applied on the render thread
      * before the frame is recorded.
      */
-    static final ConcurrentLinkedQueue<SectionUpload> IMPORTANT_UPLOADS = new ConcurrentLinkedQueue<>();
+    final ConcurrentLinkedQueue<SectionUpload> IMPORTANT_UPLOADS = new ConcurrentLinkedQueue<>();
 
     record SectionUpload(int generation, long sectionNode, int sequence, int slot, BlockPos origin, int[] geometryTypes, String[] names,
         int atlasId, int[] vertexCounts, long[] vertices) {
@@ -922,7 +950,7 @@ public final class ChunkManager {
     }
 
     /** Applies near-player section rebuilds; call on the render thread before the renderer records a frame. */
-    public static void applyImportantUploads() {
+    public void applyImportantUploads() {
         SectionUpload upload;
         while ((upload = IMPORTANT_UPLOADS.poll()) != null) {
             try {
@@ -936,7 +964,7 @@ public final class ChunkManager {
         }
     }
 
-    static void upload(int slot, long sectionNode, int sequence, BlockPos origin,
+    void upload(int slot, long sectionNode, int sequence, BlockPos origin,
         SectionCompileScratch scratch, int atlasId, boolean important) {
         List<ChunkSectionLayer> layers = new ArrayList<>();
         List<PBRVertexWriter> layerWriters = new ArrayList<>();

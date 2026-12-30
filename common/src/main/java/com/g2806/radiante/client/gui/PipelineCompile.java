@@ -1,5 +1,6 @@
 package com.g2806.radiante.client.gui;
 
+import com.g2806.radiante.api.RadianteViews;
 import com.g2806.radiante.client.RadianteClient;
 import com.g2806.radiante.client.proxy.vulkan.RendererProxy;
 import com.g2806.radiante.client.proxy.vulkan.TextureProxy;
@@ -87,9 +88,11 @@ public final class PipelineCompile {
         finishIfDone(Minecraft.getInstance());
         Run run = new Run(ownPopup);
         TextureProxy.startDeferring();
+        int view = RadianteViews.current();
         // The renderer compiles shaders recursively, so the thread gets the same large stack its start-up has.
         run.thread = new Thread(null, () -> {
             String result;
+            RendererProxy.selectView(view);
             try {
                 devSlowBuild();
                 result = RendererProxy.warmUpPipeline(traceWidth, traceHeight) ? ""

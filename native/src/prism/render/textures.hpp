@@ -12,6 +12,7 @@
 #include <vector>
 
 class Framework;
+class Pipeline;
 class Emission;
 
 // Minecraft's textures, mirrored under the ids Java hands out and bound into the world modules' bindless tables.
@@ -53,7 +54,7 @@ class Textures : public SharedObject<Textures> {
     // A frame slot opened: flushes the GPU has finished give their command buffers and staging memory back.
     void resetFrame();
     // Binds every texture again, into the world modules a rebuild has just made.
-    void bindAllTextures();
+    void bindAllTextures(Pipeline &pipeline);
 
     // Null for an id that is not allocated or has no image yet.
     std::shared_ptr<gpu::DeviceLocalImage> texture(uint32_t id);
@@ -91,7 +92,8 @@ class Textures : public SharedObject<Textures> {
 
     std::shared_ptr<Framework> framework() const;
     Entry &entry(uint32_t id, const char *action);
-    void bind(Framework &framework, uint32_t id, const Entry &entry);
+    // Into the world modules of every view.
+    void bind(uint32_t id, const Entry &entry);
     // Copies `size` bytes to staging memory at an `alignment` aligned offset. Returns the staging block and the offset.
     std::pair<uint32_t, size_t> stage(const uint8_t *src, size_t size, size_t alignment);
     std::shared_ptr<gpu::HostVisibleBuffer> takeStagingBuffer(size_t size);

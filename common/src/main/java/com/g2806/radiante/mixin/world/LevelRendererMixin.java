@@ -101,7 +101,7 @@ public class LevelRendererMixin implements LevelRendererGizmoAccess {
     @Inject(method = "isSectionCompiledAndVisible", at = @At("HEAD"), cancellable = true)
     private void radiante$sectionReady(BlockPos pos, long fadeDuration, CallbackInfoReturnable<Boolean> cir) {
         if (RadianteRenderer.isRayTracingEnabled()) {
-            cir.setReturnValue(ChunkManager.isSectionReady(pos));
+            cir.setReturnValue(ChunkManager.here().isSectionReady(pos));
         }
     }
 }

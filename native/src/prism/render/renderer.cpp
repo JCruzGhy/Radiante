@@ -6,19 +6,28 @@
 #include "prism/render/textures.hpp"
 #include "prism/render/world.hpp"
 
+#include <stdexcept>
+
 std::filesystem::path Renderer::folderPath{};
 Options Renderer::options{};
 
-Renderer::Renderer(const SharedDeviceHandles &handles)
-    : framework_(Framework::create(handles)),
-      textures_(Textures::create(framework_)),
-      buffers_(Buffers::create(framework_)),
-      world_(World::create(framework_)) {}
+namespace {
+
+RenderView makeView(const std::shared_ptr<Framework> &framework) {
+    return {framework, Buffers::create(framework), World::create(framework)};
+}
+
+} // namespace
+
+Renderer::Renderer(const SharedDeviceHandles &handles) {
+    views_[prism::view::MAIN] = makeView(Framework::create(handles));
+    textures_ = Textures::create(views_[prism::view::MAIN].framework);
+}
 
 Renderer::~Renderer() = default;
 
 std::shared_ptr<Framework> Renderer::framework() {
-    return framework_;
+    return views_[prism::view::selected()].framework;
 }
 
 std::shared_ptr<Textures> Renderer::textures() {
@@ -26,23 +35,60 @@ std::shared_ptr<Textures> Renderer::textures() {
 }
 
 std::shared_ptr<Buffers> Renderer::buffers() {
-    return buffers_;
+    return views_[prism::view::selected()].buffers;
 }
 
 std::shared_ptr<World> Renderer::world() {
-    return world_;
+    return views_[prism::view::selected()].world;
+}
+
+void Renderer::openView(uint32_t view) {
+    const auto &main = views_[prism::view::MAIN].framework;
+    if (view >= views_.size() || isOpen(view) || main == nullptr) throw std::invalid_argument("this view cannot be opened");
+    std::scoped_lock lock(main->recreateMtx());
+    views_[view] = makeView(Framework::create(main, view));
+    views_[view].framework->acquireContext();
+}
+
+void Renderer::closeView(uint32_t view) {
+    if (view == prism::view::MAIN || !isOpen(view)) throw std::invalid_argument("this view cannot be closed");
+    const auto &main = views_[prism::view::MAIN].framework;
+    std::scoped_lock lock(main->recreateMtx());
+    {
+        const prism::view::Scope working(view);
+        // First: nothing may still be building or drawing when the world lets go of what it holds.
+        views_[view].framework->closeView();
+        views_[view].world->close();
+    }
+    views_[view] = {};
+    // What the view held was retired as it went, and the device has done nothing since.
+    main->waitDeviceIdle();
+}
+
+bool Renderer::isOpen(uint32_t view) const {
+    return view < views_.size() && views_[view].framework != nullptr;
+}
+
+std::vector<std::shared_ptr<Framework>> Renderer::frameworks() const {
+    std::vector<std::shared_ptr<Framework>> open;
+    for (const RenderView &view : views_) {
+        if (view.framework != nullptr) open.push_back(view.framework);
+    }
+    return open;
 }
 
 void Renderer::close() {
+    for (uint32_t view = prism::view::MAIN + 1; view < views_.size(); view++) {
+        if (isOpen(view)) closeView(view);
+    }
+    RenderView &main = views_[prism::view::MAIN];
     // Nothing may still be running on the GPU when the HDR output and the world let go of what they hold.
-    if (framework_ != nullptr) framework_->waitDeviceIdle();
+    if (main.framework != nullptr) main.framework->waitDeviceIdle();
     HdrOutput::instance().release();
 
-    if (world_ != nullptr) world_->close();
-    if (framework_ != nullptr) framework_->close();
+    if (main.world != nullptr) main.world->close();
+    if (main.framework != nullptr) main.framework->close();
 
     textures_ = nullptr;
-    buffers_ = nullptr;
-    world_ = nullptr;
-    framework_ = nullptr;
+    main = {};
 }

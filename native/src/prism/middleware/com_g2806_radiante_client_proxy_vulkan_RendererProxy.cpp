@@ -140,6 +140,28 @@ Java_com_g2806_radiante_client_proxy_vulkan_RendererProxy_initRenderer(JNIEnv *,
     }));
 }
 
+// The views of a split screen (prism::view), for RadianteViews. Selecting one is for the calling thread alone.
+JNIEXPORT jboolean JNICALL Java_com_g2806_radiante_client_proxy_vulkan_RendererProxy_openView(JNIEnv *,
+                                                                                             jclass,
+                                                                                             jint view) {
+    return jni::boolean(jni::guard("[Radiante] openView", false, [view] {
+        Renderer::instance().openView(static_cast<uint32_t>(view));
+        return true;
+    }));
+}
+
+JNIEXPORT void JNICALL Java_com_g2806_radiante_client_proxy_vulkan_RendererProxy_selectView(JNIEnv *,
+                                                                                            jclass,
+                                                                                            jint view) {
+    prism::view::select(static_cast<uint32_t>(view));
+}
+
+JNIEXPORT void JNICALL Java_com_g2806_radiante_client_proxy_vulkan_RendererProxy_closeView(JNIEnv *,
+                                                                                           jclass,
+                                                                                           jint view) {
+    jni::guard("[Radiante] closeView", [view] { Renderer::instance().closeView(static_cast<uint32_t>(view)); });
+}
+
 // Records the frame into Java's target image and returns how many command buffers it wrote to outCommandBuffers;
 // Java submits them in that order. 0 when there is nothing to submit.
 JNIEXPORT jint JNICALL
@@ -306,7 +328,7 @@ JNIEXPORT jstring JNICALL Java_com_g2806_radiante_client_proxy_vulkan_RendererPr
 
 JNIEXPORT void JNICALL Java_com_g2806_radiante_client_proxy_vulkan_RendererProxy_rebuildPendingPipeline(JNIEnv *,
                                                                                                         jclass) {
-    jni::guard("[Radiante] pipeline rebuild", [] {
+    jni::guardEveryView("[Radiante] pipeline rebuild", [] {
         if (auto framework = jni::framework()) framework->recreatePending();
     });
 }

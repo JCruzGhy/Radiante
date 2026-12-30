@@ -36,7 +36,7 @@ public class LevelExtractorMixin implements LevelExtractorAccess {
         }
 
         SectionTrackerAccess access = (SectionTrackerAccess) this.sectionUpdateTracker;
-        ChunkManager.onTrackerCreated(this.sectionUpdateTracker, access.radiante$radius(),
+        ChunkManager.here().onTrackerCreated(this.sectionUpdateTracker, access.radiante$radius(),
             access.radiante$minSectionY(), access.radiante$maxSectionY());
     }
 

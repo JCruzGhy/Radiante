@@ -32,6 +32,17 @@ public class RendererProxy {
     /** Records the Minecraft submit these command buffers belong to, then opens the next frame slot. */
     public static native void markSubmitted(long timelineSemaphore, long timelineValue);
 
+    /**
+     * A view of a split screen (RadianteViews): its frames, its history and its world, apart from those of every other.
+     * Opened and closed on the render thread between two frames. False when it could not be made.
+     */
+    public static native boolean openView(int view);
+
+    /** The view the calling thread works for from now on. A thread that never says works for the main one. */
+    public static native void selectView(int view);
+
+    public static native void closeView(int view);
+
     public static native void flushTextureUploads();
 
     public static native void lockQueue();

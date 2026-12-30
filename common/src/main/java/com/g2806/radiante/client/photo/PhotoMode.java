@@ -134,7 +134,7 @@ public final class PhotoMode {
 
         needsInitialSync = true;
         activeLevel = minecraft.level;
-        activeChunkGeneration = ChunkManager.generation();
+        activeChunkGeneration = ChunkManager.here().generation();
         lastStepNanos = System.nanoTime();
         frozenMillis = Util.getMillis();
         frozenDayFraction = -1.0f;
@@ -250,7 +250,7 @@ public final class PhotoMode {
         }
         if (minecraft.level != activeLevel) {
             activeLevel = minecraft.level;
-            activeChunkGeneration = ChunkManager.generation();
+            activeChunkGeneration = ChunkManager.here().generation();
             cameraPos = minecraft.player.getEyePosition(1.0f);
             initialPos = cameraPos;
             yaw = minecraft.player.getYRot();
@@ -265,7 +265,7 @@ public final class PhotoMode {
             PhotoProxy.resetAccumulation();
             return;
         }
-        int generation = ChunkManager.generation();
+        int generation = ChunkManager.here().generation();
         if (generation != activeChunkGeneration) {
             activeChunkGeneration = generation;
             PhotoProxy.resetAccumulation();

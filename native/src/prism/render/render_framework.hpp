@@ -7,6 +7,7 @@
 #include "prism/render/mc_depth.hpp"
 #include "prism/render/output_upscaler.hpp"
 #include "prism/render/pipeline.hpp"
+#include "prism/render/view.hpp"
 #include "prism/gpu/gpu.hpp"
 
 #include <atomic>
@@ -53,6 +54,10 @@ struct FrameworkContext : public SharedObject<FrameworkContext> {
     uint64_t submitTimelineValue = 0;
     // The command buffers are begun and not yet ended.
     bool recording = false;
+    // The moment the slot opened (gpu::retire::openSlot).
+    uint64_t opened = 0;
+    // Minecraft was given the command buffers, and is not known to have executed them.
+    bool handedOut = false;
 
     FrameworkContext(std::shared_ptr<Framework> framework, uint32_t frameIndex);
     ~FrameworkContext();
@@ -63,6 +68,8 @@ struct FrameworkContext : public SharedObject<FrameworkContext> {
                   const std::shared_ptr<gpu::DeviceLocalImage> &upscaled = nullptr);
     // Waits until the GPU has executed what this slot recorded the last time it was used.
     void waitForPreviousSubmit();
+    // Whether Minecraft still has to submit what it was given. Only once the device is idle.
+    bool awaitsSubmit();
 };
 
 // Minecraft's Vulkan objects the renderer works with, and the size of the window when it starts.
@@ -81,13 +88,16 @@ struct SharedDeviceHandles {
 // The renderer's frame loop inside Minecraft's. Minecraft asks for a frame (renderFrame), executes the command buffers
 // it gets in its own submit and reports that submit (markSubmitted), which opens the next frame slot. The framework
 // owns the device objects it shares with Minecraft, the frame slots and the world pipeline, which it rebuilds when a
-// setting or the size changes (recreate).
+// setting or the size changes (recreate). Every view of a split screen has one (prism::view): the device is the same, the
+// slots, the size and the pipeline are its own.
 class Framework : public SharedObject<Framework> {
   public:
     Framework();
     ~Framework();
 
     void init(const SharedDeviceHandles &handles);
+    // Another view's, on the device of `main` and to be built as its pipeline was.
+    void init(const std::shared_ptr<Framework> &main, uint32_t view);
 
     // Opens the next frame slot: waits for its previous GPU work and begins its command buffers.
     void acquireContext();
@@ -124,11 +134,16 @@ class Framework : public SharedObject<Framework> {
     bool rebuildPendingFor(uint32_t traceWidth, uint32_t traceHeight);
     // Also destroys everything retired so far (gpu::retire::drain).
     void waitDeviceIdle();
+    // The second half of it, for a device that is idle already.
+    static void destroyRetired();
     void waitRenderQueueIdle();
     void close();
+    // Ends this view, not the main one: what the others use goes on.
+    void closeView();
     bool isRunning();
 
-    // Held by every frame and rebuild throughout, and by whatever changes what a frame reads.
+    // Held by every frame and rebuild throughout, and by whatever changes what a frame reads. The same for every view: the
+    // queue, the textures and DLSS are all of theirs.
     std::recursive_mutex &recreateMtx();
     bool lastRebuildFailed() const {
         return lastRebuildFailed_;
@@ -143,6 +158,8 @@ class Framework : public SharedObject<Framework> {
     std::shared_ptr<gpu::CommandPool> asyncCommandPool();
 
     std::vector<std::shared_ptr<FrameworkContext>> &contexts();
+    // Where the numbers of this view's slots start among those of every view.
+    uint32_t slotBase() const;
     // The slot being recorded; opens the next one when none is.
     std::shared_ptr<FrameworkContext> safeAcquireCurrentContext();
 
@@ -160,6 +177,7 @@ class Framework : public SharedObject<Framework> {
                           VkFormat format);
     std::shared_ptr<gpu::ExternalImage> fuseTarget(VkImage image, uint32_t width, uint32_t height, VkFormat format);
 
+    uint32_t view_ = prism::view::MAIN;
     std::shared_ptr<gpu::Instance> instance_;
     std::shared_ptr<gpu::PhysicalDevice> physicalDevice_;
     std::shared_ptr<gpu::Device> device_;
@@ -176,7 +194,7 @@ class Framework : public SharedObject<Framework> {
     std::shared_ptr<FrameworkContext> lastRenderedContext_ = nullptr;
     uint32_t nextContextIndex_ = 0;
 
-    std::recursive_mutex recreateMtx_;
+    inline static std::recursive_mutex recreateMtx_;
     // Read without the lock by threads that build chunks (isRunning) while the render thread closes.
     std::atomic<bool> running_{true};
     // The last rebuild threw: the world pipeline is not the one asked for (there is none when it could not be built),

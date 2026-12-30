@@ -79,7 +79,7 @@ public final class RadianteDebugEntries {
             void lines(DebugScreenDisplayer displayer) {
                 long[] stats = Pipeline.sceneStats();
                 displayer.addToGroup(DebugGroups.MISC, String.format(Locale.ROOT, "Scene: %d TLAS instances, %d entity BLAS/frame, %d sections pending",
-                    stats[0], stats[1], com.g2806.radiante.client.render.ChunkManager.pendingBuilds()));
+                    stats[0], stats[1], com.g2806.radiante.client.render.ChunkManager.here().pendingBuilds()));
                 displayer.addToGroup(DebugGroups.MISC, String.format(Locale.ROOT, "Renderer VRAM: %d / %d MB", stats[2], stats[3]));
             }
         });

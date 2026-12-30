@@ -4,9 +4,13 @@
 #include "prism/all_extern.hpp"
 #include "prism/gpu/gpu.hpp"
 
+#include "prism/render/view.hpp"
+
+#include <array>
 #include <atomic>
 #include <filesystem>
 #include <memory>
+#include <vector>
 
 class Textures;
 class Framework;
@@ -29,6 +33,13 @@ struct Options {
     std::atomic<double> entityLightReach{64.0};
 };
 
+// What a view keeps to itself (prism::view): its frames, their uniforms and the world round its camera.
+struct RenderView {
+    std::shared_ptr<Framework> framework;
+    std::shared_ptr<Buffers> buffers;
+    std::shared_ptr<World> world;
+};
+
 // The renderer as the game sees it: the frame framework and the textures, buffers and world it draws. One per
 // process, made when Minecraft's device exists (initRenderer) and closed with the game.
 class Renderer : public Singleton<Renderer> {
@@ -41,10 +52,18 @@ class Renderer : public Singleton<Renderer> {
 
     ~Renderer();
 
+    // Of the view the calling thread works for, but the textures, which are everyone's.
     std::shared_ptr<Framework> framework();
     std::shared_ptr<Textures> textures();
     std::shared_ptr<Buffers> buffers();
     std::shared_ptr<World> world();
+
+    // A view for one more camera, and its end. On the render thread, between two frames, and never the main one.
+    void openView(uint32_t view);
+    void closeView(uint32_t view);
+    bool isOpen(uint32_t view) const;
+    // Every open view's, the main one's first.
+    std::vector<std::shared_ptr<Framework>> frameworks() const;
 
     // Waits for the GPU and releases everything; the accessors return null afterwards.
     void close();
@@ -52,8 +71,7 @@ class Renderer : public Singleton<Renderer> {
   private:
     explicit Renderer(const SharedDeviceHandles &handles);
 
-    std::shared_ptr<Framework> framework_;
+    // By number; empty for a view that is not open.
+    std::array<RenderView, prism::view::LIMIT> views_;
     std::shared_ptr<Textures> textures_;
-    std::shared_ptr<Buffers> buffers_;
-    std::shared_ptr<World> world_;
 };

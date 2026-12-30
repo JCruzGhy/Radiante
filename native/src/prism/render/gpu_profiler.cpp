@@ -18,7 +18,7 @@ namespace GpuProfiler {
 namespace {
 
 // Frame slots measured apart; the frame index is taken modulo this, so it only has to exceed the frames in flight.
-constexpr uint32_t SLOTS = 8;
+constexpr uint32_t SLOTS = 24;
 // Timestamps one frame can write; marks past that are not timed.
 constexpr uint32_t PER_SLOT = 96;
 // Frames averaged into one summary (the F3 line); every fifth summary is also logged when RADIANTE_GPU_PROFILE is set.

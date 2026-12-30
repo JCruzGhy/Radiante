@@ -1,5 +1,7 @@
 package com.g2806.radiante.client.compat.distanthorizons;
 
+import com.g2806.radiante.api.RadianteViews;
+import com.g2806.radiante.client.proxy.vulkan.RendererProxy;
 import com.g2806.radiante.client.render.ChunkManager;
 import com.g2806.radiante.client.render.PBRVertexWriter;
 import com.g2806.radiante.client.render.RadianteRenderer;
@@ -112,6 +114,9 @@ final class LodTerrain {
     private static final long GENERATION_REQUEST_INTERVAL_MS = 500L;
     private static final long WISH_LIFETIME_NS = 2_000_000_000L;
 
+    private final int view = RadianteViews.current();
+    private final ChunkManager chunks = ChunkManager.here();
+
     LodTerrain() {
         Thread requests = new Thread(this::generationRequestLoop, "Radiante LOD Generation Requests");
         requests.setDaemon(true);
@@ -164,17 +169,17 @@ final class LodTerrain {
             reset();
             return;
         }
-        if (current != this.level || currentDhLevel != this.dhLevel || ChunkManager.generation() != this.generation) {
+        if (current != this.level || currentDhLevel != this.dhLevel || this.chunks.generation() != this.generation) {
             reset();
             this.level = current;
             this.dhLevel = currentDhLevel;
-            this.generation = ChunkManager.generation();
+            this.generation = this.chunks.generation();
             this.minY = current.getMinY();
             for (int i = 0; i < ChunkManager.EXTRA_SLOTS; i++) {
                 this.freeSlots.add(i);
             }
         }
-        ChunkManager.updateLodCoverage(Math.floorDiv((int) Math.floor(camera.x), 16),
+        this.chunks.updateLodCoverage(Math.floorDiv((int) Math.floor(camera.x), 16),
             Math.floorDiv((int) Math.floor(camera.z), 16));
         if (!refreshLooks(minecraft)) {
             return;
@@ -342,7 +347,7 @@ final class LodTerrain {
                 continue;
             }
             synchronized (tile) {
-                if (tile.submitted && !tile.removed && ChunkManager.isExtraSlotCurrent(this.generation, tile.slot)) {
+                if (tile.submitted && !tile.removed && this.chunks.isExtraSlotCurrent(this.generation, tile.slot)) {
                     tile.builtHide = tile.submittedHide;
                     tile.builtOnce = true;
                     tile.submitted = false;
@@ -363,7 +368,7 @@ final class LodTerrain {
                 double px = dropped.x * size + (i + 0.5) * size / 8;
                 double pz = dropped.z * size + (j + 0.5) * size / 8;
                 if (Math.max(Math.abs(px - camera.x), Math.abs(pz - camera.z)) > distance
-                    || ChunkManager.isColumnBuilt(Math.floorDiv((int) px, 16), Math.floorDiv((int) pz, 16))) {
+                    || this.chunks.isColumnBuilt(Math.floorDiv((int) px, 16), Math.floorDiv((int) pz, 16))) {
                     continue;
                 }
                 boolean drawn = false;
@@ -573,7 +578,7 @@ final class LodTerrain {
     private void drop(Tile tile) {
         synchronized (tile) {
             tile.removed = true;
-            ChunkManager.clearExtraSlot(this.generation, tile.slot);
+            this.chunks.clearExtraSlot(this.generation, tile.slot);
         }
         this.freeSlots.add(tile.slot);
     }
@@ -695,6 +700,7 @@ final class LodTerrain {
     private static final int GENERATION_REQUEST_DETAIL = 9;
 
     private void buildLoop() {
+        RendererProxy.selectView(this.view);
         PBRVertexWriter solid = new PBRVertexWriter(4096);
         PBRVertexWriter water = new PBRVertexWriter(1024);
         while (!this.closed) {
@@ -827,9 +833,9 @@ final class LodTerrain {
                     return;
                 }
                 if (count == 0) {
-                    ChunkManager.clearExtraSlot(job.generation, tile.slot);
+                    this.chunks.clearExtraSlot(job.generation, tile.slot);
                 } else {
-                    ChunkManager.submitExtraGeometry(job.generation, tile.slot,
+                    this.chunks.submitExtraGeometry(job.generation, tile.slot,
                         new BlockPos(originX, this.minY, originZ), types, names, atlas, vertexCounts, vertices);
                 }
                 tile.dataStamp = stamp;
@@ -856,7 +862,7 @@ final class LodTerrain {
     }
 
     /** Marks the columns a section leaves out; see {@link Hide}. */
-    private static boolean[] hiddenColumns(LodSection section, Hide hide, int originX, int originZ) {
+    private boolean[] hiddenColumns(LodSection section, Hide hide, int originX, int originZ) {
         int width = section.width();
         int columnBlocks = section.columnBlocks();
         int half = width / 2;
@@ -896,11 +902,11 @@ final class LodTerrain {
      * Whether the world's own chunks stand in for this range: every chunk of it inside the loaded square built. With
      * any one built, the coarse column was left out beside chunks still coming in, a pit where neither was drawn.
      */
-    private static boolean overlapsBuilt(Hide hide, int minChunkX, int maxChunkX, int minChunkZ, int maxChunkZ) {
+    private boolean overlapsBuilt(Hide hide, int minChunkX, int maxChunkX, int minChunkZ, int maxChunkZ) {
         boolean any = false;
         for (int cx = Math.max(minChunkX, hide.minChunkX()); cx <= Math.min(maxChunkX, hide.maxChunkX()); cx++) {
             for (int cz = Math.max(minChunkZ, hide.minChunkZ()); cz <= Math.min(maxChunkZ, hide.maxChunkZ()); cz++) {
-                if (!ChunkManager.isColumnBuilt(cx, cz)) {
+                if (!this.chunks.isColumnBuilt(cx, cz)) {
                     return false;
                 }
                 any = true;

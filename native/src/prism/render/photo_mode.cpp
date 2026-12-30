@@ -224,7 +224,7 @@ PhotoMode::SceneChange PhotoMode::checkSceneChangedAndUpdate() {
     const gpu::Data::WorldUBO ubo = buffers->lastWrittenWorldUniform();
     const gpu::Data::SkyUBO sky = buffers->lastWrittenSkyUniform();
     const glm::dvec3 pos(ubo.cameraPos.x, ubo.cameraPos.y, ubo.cameraPos.z);
-    const uint64_t chunkGeoVersion = Chunks::geometryVersion();
+    const uint64_t chunkGeoVersion = Renderer::instance().world()->chunks()->geometryVersion();
     const glm::vec4 brightness(ubo.sunBrightness, ubo.moonBrightness, ubo.emissionBrightness, ubo.heldLightBrightness);
 
     auto storeState = [&]() {

@@ -180,7 +180,7 @@ std::shared_ptr<WorldPrepareContext> WorldPrepare::context(uint32_t frameIndex) 
 const WorldPrepare::ChunkCache &WorldPrepare::refreshChunkCache(Chunks &chunks) {
     ChunkCache &cache = chunkCache_;
     const auto &slots = chunks.chunks();
-    const uint64_t version = Chunks::contentVersion();
+    const uint64_t version = chunks.contentVersion();
     if (cache.contentVersion == version && cache.slotCount == slots.size()) return cache;
 
     cache.instances.clear();

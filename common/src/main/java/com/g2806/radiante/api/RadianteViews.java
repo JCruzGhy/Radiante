@@ -1,5 +1,6 @@
 package com.g2806.radiante.api;
 
+import com.g2806.radiante.client.view.NativeViews;
 import com.g2806.radiante.client.view.PerView;
 import java.util.BitSet;
 
@@ -31,6 +32,7 @@ public final class RadianteViews {
     /** Makes a view, which knows nothing yet. It is not selected. The number of a closed view is given out again. */
     public static int create() {
         int view = OPEN.nextClearBit(MAIN);
+        NativeViews.open(view);
         OPEN.set(view);
         return view;
     }
@@ -39,6 +41,7 @@ public final class RadianteViews {
     public static void select(int view) {
         requireOpen(view);
         current = view;
+        NativeViews.select(view);
     }
 
     /** The view that is drawn now. */
@@ -52,11 +55,12 @@ public final class RadianteViews {
         if (view == MAIN) {
             throw new IllegalArgumentException("the main view cannot be closed");
         }
-        OPEN.clear(view);
-        if (current == view) {
-            current = MAIN;
-        }
+        int next = current == view ? MAIN : current;
+        select(view);
         PerView.release(view);
+        select(next);
+        OPEN.clear(view);
+        NativeViews.close(view);
     }
 
     private static void requireOpen(int view) {

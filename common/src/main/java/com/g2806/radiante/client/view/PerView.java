@@ -46,9 +46,24 @@ public final class PerView<T> {
         return value;
     }
 
+    /** The selected view's, or null when it has not asked for it. */
+    public T getIfMade() {
+        int view = RadianteViews.current();
+        return view < this.values.size() ? this.values.get(view) : null;
+    }
+
     /** Runs {@code action} on every view's. */
     public void forEach(Consumer<T> action) {
         this.values.stream().filter(Objects::nonNull).forEach(action);
+    }
+
+    /** Frees every view's. One that is asked for again starts anew. */
+    public void releaseAll() {
+        for (int view = 0; view < this.values.size(); view++) {
+            NativeViews.select(view);
+            drop(view);
+        }
+        NativeViews.select(RadianteViews.current());
     }
 
     /** A view closed: what it had goes, and the next with its number starts anew. */

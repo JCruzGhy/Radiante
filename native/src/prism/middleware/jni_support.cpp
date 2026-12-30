@@ -35,6 +35,11 @@ std::vector<std::string> utf8Array(JNIEnv *env, jobjectArray values) {
     return texts;
 }
 
+bool isOpen(uint32_t view) {
+    Renderer *renderer = Renderer::try_instance();
+    return renderer != nullptr && renderer->isOpen(view);
+}
+
 std::shared_ptr<Framework> framework() {
     Renderer *renderer = Renderer::try_instance();
     return renderer != nullptr ? renderer->framework() : nullptr;
