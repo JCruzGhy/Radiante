@@ -61,6 +61,8 @@ public final class BlockEmissionControls {
     }
 
     public static EmissionColor color(Identifier sprite) {
+        // Asked for every face written; the sprite's name as text is only needed once a colour has been set.
+        if (!hasTints()) return EmissionColor.WHITE;
         return EmissionOverrides.color(packColours, sprite.toString()).multiply(EmissionOverrides.color(values(), sprite.toString()));
     }
 

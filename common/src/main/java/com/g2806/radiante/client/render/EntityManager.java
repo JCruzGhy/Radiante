@@ -203,14 +203,21 @@ public final class EntityManager {
 
     /**
      * {@code vertices} is an offset into the frame arena, unless {@code directAddress} is set: then the vertices
-     * are read from there as they are (a mesh kept between frames, like the clouds). {@code contentName} names the
-     * content for keyed caching, or is null.
+     * are read from there as they are (a mesh kept between frames, like the clouds). {@code nameAddress} is the native
+     * copy of {@code name}, and {@code contentNameAddress} of what names the content for keyed caching, or 0: with the
+     * layer, so that one that is kept looks them up once and not in every frame.
      */
     record PendingLayer(int geometryType, int textureId, int vertexCount, long vertices, String name,
-        long directAddress, String contentName) {
+        long nameAddress, long directAddress, long contentNameAddress) {
 
         PendingLayer(int geometryType, int textureId, int vertexCount, long vertices, String name) {
-            this(geometryType, textureId, vertexCount, vertices, name, 0L, null);
+            this(geometryType, textureId, vertexCount, vertices, name, 0L, 0L);
+        }
+
+        PendingLayer(int geometryType, int textureId, int vertexCount, long vertices, String name, long directAddress,
+            long contentNameAddress) {
+            this(geometryType, textureId, vertexCount, vertices, name, groupNameAddress(name), directAddress,
+                contentNameAddress);
         }
     }
 
@@ -247,6 +254,8 @@ public final class EntityManager {
 
     static float[] frameTransforms = new float[12 * 256];
     static int frameTransformCount;
+    /** Whether small lights cast their own this frame: asked once, as finding a setting goes through all of them. */
+    static boolean castsBedrockGlow;
 
     static int pushLocalTransform(float[] src) {
         int index = frameTransformCount++;
@@ -270,6 +279,7 @@ public final class EntityManager {
         ARENA.reset();
         BlockEntityCache.here().beginFrame(minecraft.level);
         CACHE_CANDIDATES.clear();
+        castsBedrockGlow = com.g2806.radiante.client.pipeline.PipelineSettings.castsBedrockGlow();
 
         DevProfiler.partsBegin();
         collectEntityPass(minecraft, levelRenderState, cameraState);
@@ -420,7 +430,7 @@ public final class EntityManager {
             configureHeldLights(minecraft, COLLECTOR, state);
         }
         net.minecraft.world.level.block.Block droppedLight = null;
-        if (minecraft.level != null && com.g2806.radiante.client.pipeline.PipelineSettings.castsBedrockGlow()
+        if (minecraft.level != null && castsBedrockGlow
             && minecraft.level.getEntity(((EntityIdHolder) state).radiante$entityId())
                 instanceof net.minecraft.world.entity.item.ItemEntity item
             && item.getItem().getItem() instanceof net.minecraft.world.item.BlockItem blockItem

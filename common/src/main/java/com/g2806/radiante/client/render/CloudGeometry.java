@@ -5,9 +5,7 @@ import com.g2806.radiante.client.render.EntityManager.PendingEntity;
 import com.g2806.radiante.client.render.EntityManager.PendingLayer;
 import java.nio.ByteBuffer;
 import java.util.Arrays;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 import net.minecraft.client.CloudStatus;
 import net.minecraft.client.renderer.CloudRenderer;
 import net.minecraft.util.Mth;
@@ -25,8 +23,8 @@ import org.lwjgl.system.MemoryUtil;
  */
 final class CloudGeometry implements AutoCloseable {
 
-    /** What the names of the tiles' meshes start with; see EntityUpload.contentNameAddress. */
-    static final String NAME_PREFIX = "cl:";
+    /** What the names of the tiles' meshes start with. */
+    private static final String NAME_PREFIX = "cl:";
     private static final float CELL_SIZE = 12.0f;
     /** Cells along a tile's side: large ones to have few of them, small ones where the clouds do not reach far. */
     private static final int LARGE_TILE = 32;
@@ -58,13 +56,11 @@ final class CloudGeometry implements AutoCloseable {
     /** One tile's mesh, the same for every view. It is freed once no view draws it and there is a newer one. */
     private static final class Mesh {
 
-        private static final Map<String, Long> NAME_ADDRESSES = new HashMap<>();
         private static int made;
 
         private final Look look;
         private final PBRVertexWriter writer;
-        private final String name = NAME_PREFIX + Integer.toHexString(made++);
-        private final ByteBuffer nameBuffer = MemoryUtil.memUTF8(this.name, true);
+        private final ByteBuffer nameBuffer = MemoryUtil.memUTF8(NAME_PREFIX + Integer.toHexString(made++), true);
         private final List<PendingLayer> layers;
         private int users;
 
@@ -72,8 +68,7 @@ final class CloudGeometry implements AutoCloseable {
             this.look = look;
             this.writer = writer;
             this.layers = List.of(new PendingLayer(NativeGeometry.GEOMETRY_TYPE_WORLD_CLOUD, 0, writer.vertexCount(), 0L,
-                "clouds", writer.address(), this.name));
-            NAME_ADDRESSES.put(this.name, MemoryUtil.memAddress(this.nameBuffer));
+                "clouds", writer.address(), MemoryUtil.memAddress(this.nameBuffer)));
         }
 
         boolean isEmpty() {
@@ -83,7 +78,6 @@ final class CloudGeometry implements AutoCloseable {
         void release() {
             this.users--;
             if (this.users == 0) {
-                NAME_ADDRESSES.remove(this.name);
                 MemoryUtil.memFree(this.nameBuffer);
                 this.writer.close();
             }
@@ -109,10 +103,6 @@ final class CloudGeometry implements AutoCloseable {
      */
     void pause() {
         this.pausedFrames = PAUSE_FRAMES;
-    }
-
-    static long nameAddress(String name) {
-        return Mesh.NAME_ADDRESSES.getOrDefault(name, 0L);
     }
 
     /** Adds the tiles within the clouds' range, where they are now. */

@@ -25,7 +25,7 @@ final class RigidPartCache {
     /** One for each view, as it is emptied when the level changes and every player of a split screen has their own. */
     private static final PerView<RigidPartCache> VIEWS = new PerView<>(RigidPartCache::new, RigidPartCache::clear);
 
-    static final String NAME_PREFIX = "rp:";
+    private static final String NAME_PREFIX = "rp:";
     private static final int UNUSED_FRAMES = 600;
     /**
      * Baked variants kept for one part. A tint or overlay that changes every frame (jeb_'s rainbow sheep, a creeper
@@ -41,11 +41,14 @@ final class RigidPartCache {
 
     private final Map<PartKey, Bucket> BUCKETS = new HashMap<>();
     private final ReferenceQueue<ModelPart> COLLECTED_PARTS = new ReferenceQueue<>();
-    private final Map<String, Long> NAME_ADDRESSES = new HashMap<>();
 
     /** For every view together: the renderer tells the parts apart by their names. */
     private static long nextId = 1L;
     private int frame;
+    /** The layer asked about last, and what it samples and how: a model asks for each of its parts, some twenty times. */
+    private @Nullable RenderTypeInfo lastInfo;
+    private int lastTextureId;
+    private int lastAlphaMode;
     private Object level;
     private boolean dirty;
 
@@ -111,7 +114,7 @@ final class RigidPartCache {
 
     private static final ProbeKey PROBE = new ProbeKey();
 
-    private final class Variant {
+    private static final class Variant {
         final int textureId;
         final int alphaMode;
         final int geometryType;
@@ -126,14 +129,13 @@ final class RigidPartCache {
         final int emissionBits;
         final int vertexCount;
         long memory;
-        String name;
         ByteBuffer nameBuffer;
         final PendingLayer pendingLayer;
         int lastUsed;
 
         Variant(int textureId, int alphaMode, int geometryType, String groupName, boolean useOverlay,
                 boolean needsNormals, int overlayKey, int tintedColor, int colorOverride, int colorTint, int layer,
-                int emissionBits, int vertexCount, long memory, String name, ByteBuffer nameBuffer, int frame) {
+                int emissionBits, int vertexCount, long memory, @Nullable ByteBuffer nameBuffer, int frame) {
             this.textureId = textureId;
             this.alphaMode = alphaMode;
             this.geometryType = geometryType;
@@ -148,10 +150,10 @@ final class RigidPartCache {
             this.emissionBits = emissionBits;
             this.vertexCount = vertexCount;
             this.memory = memory;
-            this.name = name;
             this.nameBuffer = nameBuffer;
             this.pendingLayer =
-                new PendingLayer(geometryType, textureId, vertexCount, 0L, groupName, memory, name);
+                new PendingLayer(geometryType, textureId, vertexCount, 0L, groupName, memory,
+                    nameBuffer == null ? 0L : MemoryUtil.memAddress(nameBuffer));
             this.lastUsed = frame;
         }
 
@@ -178,15 +180,13 @@ final class RigidPartCache {
                 this.memory = 0L;
             }
             if (this.nameBuffer != null) {
-                NAME_ADDRESSES.remove(this.name);
                 MemoryUtil.memFree(this.nameBuffer);
                 this.nameBuffer = null;
-                this.name = null;
             }
         }
     }
 
-    private final class Bucket {
+    private static final class Bucket {
         final List<Variant> variants = new ArrayList<>(2);
 
         void freeAll() {
@@ -202,17 +202,13 @@ final class RigidPartCache {
         return VIEWS.get();
     }
 
-    long nameAddress(String name) {
-        Long address = NAME_ADDRESSES.get(name);
-        return address == null ? 0L : address;
-    }
-
     static void invalidate() {
         VIEWS.forEach(cache -> cache.dirty = true);
     }
 
     void beginFrame(Object currentLevel) {
         frame++;
+        lastInfo = null;
         if (dirty || currentLevel != level) {
             dirty = false;
             level = currentLevel;
@@ -256,8 +252,13 @@ final class RigidPartCache {
     @Nullable PendingLayer getOrBake(ModelPart part, List<ModelPart.Cube> cubes, RenderTypeInfo info,
                                             int layer, float layerOffset, float effectiveEmission, int overlayCoords,
                                             int tintedColor, int colorOverride, int colorTint) {
-        int textureId = info.textureId();
-        int alphaMode = info.alphaMode();
+        if (info != lastInfo) {
+            lastInfo = info;
+            lastTextureId = info.textureId();
+            lastAlphaMode = info.alphaMode();
+        }
+        int textureId = lastTextureId;
+        int alphaMode = lastAlphaMode;
         int geometryType = info.geometryType();
         String groupName = info.groupName();
         boolean useOverlay = info.useOverlay();
@@ -313,7 +314,7 @@ final class RigidPartCache {
         }
         if (vertexCount == 0 || vertexCount % 4 != 0) {
             Variant empty = new Variant(textureId, alphaMode, geometryType, groupName, useOverlay, needsNormals,
-                overlayKey, tintedColor, colorOverride, colorTint, layer, emissionBits, 0, 0L, "", null, frame);
+                overlayKey, tintedColor, colorOverride, colorTint, layer, emissionBits, 0, 0L, null, frame);
             bucket.variants.add(empty);
             return null;
         }
@@ -321,12 +322,10 @@ final class RigidPartCache {
         long bytes = (long) vertexCount * PBRVertexWriter.STRIDE;
         long memory = MemoryUtil.nmemAllocChecked(bytes);
         MemoryUtil.memCopy(BAKE_WRITER.address(), memory, bytes);
-        String name = NAME_PREFIX + Long.toHexString(nextId++);
-        ByteBuffer nameBuf = MemoryUtil.memUTF8(name, true);
-        NAME_ADDRESSES.put(name, MemoryUtil.memAddress(nameBuf));
+        ByteBuffer nameBuf = MemoryUtil.memUTF8(NAME_PREFIX + Long.toHexString(nextId++), true);
 
         Variant created = new Variant(textureId, alphaMode, geometryType, groupName, useOverlay, needsNormals,
-            overlayKey, tintedColor, colorOverride, colorTint, layer, emissionBits, vertexCount, memory, name,
+            overlayKey, tintedColor, colorOverride, colorTint, layer, emissionBits, vertexCount, memory,
             nameBuf, frame);
         bucket.variants.add(created);
         return created.pendingLayer;

@@ -44,7 +44,7 @@ final class BlockEntityCache {
         Object backText;
         List<PendingEntity> entities = List.of();
         long memory;
-        String name;
+        /** Native copy of the content name the kept layers carry. */
         java.nio.ByteBuffer nameBuffer;
         long hash;
         int interval;
@@ -54,14 +54,7 @@ final class BlockEntityCache {
 
     /** By block position, or by entity id. */
     private final Map<Object, Entry> ENTRIES = new HashMap<>();
-    /** Native copies of the content names the kept layers carry, by name. */
-    private final Map<String, Long> NAME_ADDRESSES = new HashMap<>();
-    static final String NAME_PREFIX = "be:";
-
-    long nameAddress(String name) {
-        Long address = NAME_ADDRESSES.get(name);
-        return address == null ? 0L : address;
-    }
+    private static final String NAME_PREFIX = "be:";
     private int frame;
     private Object level;
     private boolean dirty;
@@ -217,10 +210,8 @@ final class BlockEntityCache {
             }
             // The kept copy goes to the renderer under a name of its own: with a name the native side takes the
             // content as unchanged without copying and hashing its vertices again (Entities::KEYED_BLAS).
-            entry.name = NAME_PREFIX + Long.toHexString(hash) + "@" + Long.toHexString(nameKey)
-                + (owner instanceof Integer ? "e" : "");
-            entry.nameBuffer = MemoryUtil.memUTF8(entry.name, true);
-            NAME_ADDRESSES.put(entry.name, MemoryUtil.memAddress(entry.nameBuffer));
+            entry.nameBuffer = MemoryUtil.memUTF8(NAME_PREFIX + Long.toHexString(hash) + "@"
+                + Long.toHexString(nameKey) + (owner instanceof Integer ? "e" : ""), true);
             entry.memory = MemoryUtil.nmemAllocChecked(size);
             List<PendingEntity> kept = new ArrayList<>(collected.size());
             long cursor = entry.memory;
@@ -230,7 +221,7 @@ final class BlockEntityCache {
                     long bytes = (long) layer.vertexCount() * PBRVertexWriter.STRIDE;
                     MemoryUtil.memCopy(arenaBase + layer.vertices(), cursor, bytes);
                     layers.add(new PendingLayer(layer.geometryType(), layer.textureId(), layer.vertexCount(), 0L,
-                        layer.name(), cursor, entry.name));
+                        layer.name(), cursor, MemoryUtil.memAddress(entry.nameBuffer)));
                     cursor += bytes;
                 }
                 kept.add(new PendingEntity(entity.id(), entity.x(), entity.y(), entity.z(), entity.rayTracingFlag(),
@@ -263,10 +254,8 @@ final class BlockEntityCache {
             entry.memory = 0L;
         }
         if (entry.nameBuffer != null) {
-            NAME_ADDRESSES.remove(entry.name);
             MemoryUtil.memFree(entry.nameBuffer);
             entry.nameBuffer = null;
-            entry.name = null;
         }
         entry.entities = List.of();
     }
