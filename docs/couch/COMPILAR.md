@@ -11,10 +11,13 @@ En la carpeta de Radiante, con Git Bash:
 
 ```bash
 export JAVA_HOME="$(ls -d ~/.jdks/jdk-25* | head -1)"
-./gradlew.bat :common:compileJava       # solo si ha cambiado un método `native` de Java: rehace native/include
-cmd //c 'native\build-portable.bat'     # deja el motor en common/src/main/resources/radiante-native. Con `test` detrás, pasa sus pruebas
-./gradlew.bat :fabric:build             # el jar, en fabric/build/libs
+./gradlew.bat --no-daemon :common:compileJava       # solo si ha cambiado un método `native` de Java: rehace native/include
+cmd //c 'native\build-portable.bat'                 # deja el motor en common/src/main/resources/radiante-native. Con `test` detrás, pasa sus pruebas
+./gradlew.bat --no-daemon :fabric:build             # el jar, en fabric/build/libs
 ```
+
+Con `--no-daemon`, Gradle no deja un proceso esperando tres horas. Sus bibliotecas van a `~/.gradle`, y Java está en `~/.jdks`: es lo único fuera de `C:\rtb` y de
+esta carpeta.
 
 Lo mismo hace falta al cambiar de rama: el motor compilado no está en git.
 
