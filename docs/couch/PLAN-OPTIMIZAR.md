@@ -1,6 +1,6 @@
 # Próximas versiones: más rendimiento sin perder nada
 
-30 de diciembre de 2026. **Hecha la versión 2, sin subir.** Lo medido se dice que está medido; las ganancias de cada paso son estimaciones hasta que se prueben.
+30 de diciembre de 2026. **Hecha la versión 2.** Lo medido se dice que está medido; las ganancias de cada paso son estimaciones hasta que se prueben.
 
 **Meta:** dos jugadores a 4K con Flux por encima de 120 FPS (8,3 ms por fotograma) también en lo más cargado, con la imagen de ahora.
 
