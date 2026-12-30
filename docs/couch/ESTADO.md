@@ -13,10 +13,12 @@ trazado de rayos.
 | [VIEWS.md](VIEWS.md) | Cómo está hecho y por qué (en inglés) |
 | [ACTUALIZAR.md](ACTUALIZAR.md) | Qué archivos cambia, y cómo traer una versión nueva de Radiante |
 | [COMPILAR.md](COMPILAR.md) | Compilar el motor en este PC, sin instalar nada |
+| [PLAN-OPTIMIZAR.md](PLAN-OPTIMIZAR.md) | Las próximas versiones: dónde se va el tiempo y cómo ganar más FPS sin perder nada |
 
 ## Qué poner en los ajustes
 
-Para la tele a 4K, **Flux sin reescalar**: Ray Tracer, *Radiante Flux*; Upscaler, *Native*. PT se ve algo mejor en luces y reflejos, pero va a la mitad.
+Para la tele a 4K, **Flux sin reescalar**: Ray Tracer, *Radiante Flux*; Upscaler, *Native*. Con DLSS en *Quality* da un 25 % más (116 FPS
+en vez de 93, con dos), y falta mirarlo en la tele; *Ray Reconstruction*, apagado. PT se ve algo mejor en luces y reflejos, pero va a la mitad.
 
 ## Qué se ha medido
 
@@ -25,6 +27,7 @@ RTX 5080, con el PC libre. El original, donde se pudo medir.
 | Dos jugadores | Original | Ahora |
 | --- | --- | --- |
 | **Flux a 4K**, en la arena | Sin medir | **93 FPS** |
+| **Flux a 4K con DLSS en Quality**, en la arena | Sin medir | **116 FPS** |
 | **Flux a 4K**, entre 120 criaturas | Sin medir | **81 FPS** |
 | **Flux a 4K**, volando sobre terreno nuevo | Sin medir | **111 a 121 FPS** |
 | Flux a 1440p, en la arena | 15 a 17 FPS | 162 FPS |
@@ -82,6 +85,7 @@ usa una opción de sincronización (`SHADER_BINDING_TABLE_READ`) sin pedir la ex
 
 ## Qué falta
 
+- [ ] **Traer los 32 cambios nuevos de Radiante** (29 y 30 de diciembre). Chocan cuatro archivos. Es lo primero de la [próxima versión](PLAN-OPTIMIZAR.md).
 - [ ] **Jugar una tarde de verdad**, con los mandos y en la tele. Todo lo anterior lo ha jugado una máquina.
 - [ ] **Al entrar o salir alguien** hay un parón de 0,1 a 0,3 segundos: se rehace la imagen de todos, porque cambia el tamaño de cada parte.
 - [ ] **HDR con la pantalla dividida** no da las luces más fuertes. Con uno solo, sí.
