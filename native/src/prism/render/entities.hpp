@@ -57,8 +57,6 @@ struct Entity : public SharedObject<Entity> {
     int rayTracingFlag = 0;
     int prebuiltBLAS = -1;
     World::Coordinates coordinate = World::WORLD;
-    bool hasLocalTransform = false;
-    VkTransformMatrixKHR localTransform{};
 
     std::shared_ptr<gpu::BLAS> blas;
     // Where each geometry's indices, positions and materials start; the shaders read the geometry through these.
@@ -86,10 +84,21 @@ struct Entity : public SharedObject<Entity> {
     std::shared_ptr<std::vector<LightInfo>> lightInfos;
 };
 
-// The entities traced this frame. The buffers are those of the entities built this frame; entities reused from
-// the static cache keep buffers of their own.
+// One of the many placed from the same part of a model (RIGID_SHARED_BLAS): where it is, and the entity that holds the
+// geometry, the structure and the lights of them all. A crowd has a thousand a frame.
+struct RigidInstance {
+    std::shared_ptr<Entity> shape;
+    int hashCode;
+    int rayTracingFlag;
+    double x, y, z;
+    VkTransformMatrixKHR localTransform;
+};
+
+// The entities traced this frame, the rigid instances after the others. The buffers are those of the entities built this
+// frame; entities reused from the static cache and the shapes of the rigid ones keep buffers of their own.
 struct EntityBatch : public SharedObject<EntityBatch> {
     std::vector<std::shared_ptr<Entity>> entities;
+    std::vector<RigidInstance> rigid;
 
     std::shared_ptr<gpu::DeviceLocalBuffer> indexBuffer;
     std::shared_ptr<gpu::DeviceLocalBuffer> positionBuffer;

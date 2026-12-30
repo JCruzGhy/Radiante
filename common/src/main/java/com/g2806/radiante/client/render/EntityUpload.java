@@ -90,30 +90,6 @@ final class EntityUpload {
 
     static final Map<String, Long> GROUP_NAMES = new java.util.HashMap<>();
 
-    /** One native copy of the latest content name; the clouds' name changes with every rebuild of their mesh. */
-    static String contentName;
-    static java.nio.ByteBuffer contentNameBuffer;
-
-    static long contentNameAddress(String name) {
-        if (name.startsWith(BlockEntityCache.NAME_PREFIX)) {
-            return BlockEntityCache.here().nameAddress(name);
-        }
-        if (name.startsWith(RigidPartCache.NAME_PREFIX)) {
-            return RigidPartCache.here().nameAddress(name);
-        }
-        if (name.startsWith(CloudGeometry.NAME_PREFIX)) {
-            return CloudGeometry.nameAddress(name);
-        }
-        if (!name.equals(contentName)) {
-            if (contentNameBuffer != null) {
-                MemoryUtil.memFree(contentNameBuffer);
-            }
-            contentNameBuffer = MemoryUtil.memUTF8(name, true);
-            contentName = name;
-        }
-        return MemoryUtil.memAddress(contentNameBuffer);
-    }
-
     /**
      * The fixed set of native arrays the upload hands over. Each slot keeps its buffer between frames and only
      * ever grows, so a frame costs no allocation at all once the world has settled.
@@ -226,9 +202,9 @@ final class EntityUpload {
                 for (PendingLayer layer : entity.layers()) {
                     MemoryUtil.memPutInt(geometryTypes + (long) layerIndex * Integer.BYTES, layer.geometryType());
                     MemoryUtil.memPutAddress(geometryGroupNames + (long) layerIndex * Long.BYTES,
-                        groupNameAddress(layer.name()));
+                        layer.nameAddress());
                     MemoryUtil.memPutAddress(geometryContentNames + (long) layerIndex * Long.BYTES,
-                        layer.contentName() == null ? 0L : contentNameAddress(layer.contentName()));
+                        layer.contentNameAddress());
                     MemoryUtil.memPutInt(geometryTextures + (long) layerIndex * Integer.BYTES, layer.textureId());
                     MemoryUtil.memPutInt(vertexFormats + (long) layerIndex * Integer.BYTES,
                         NativeGeometry.VERTEX_FORMAT_PBR);

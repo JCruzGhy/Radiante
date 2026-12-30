@@ -16,6 +16,7 @@
 #include <glm/gtc/type_ptr.hpp>
 
 #include <algorithm>
+#include <bit>
 #include <chrono>
 #include <cstdlib>
 #include <cstring>
@@ -83,13 +84,6 @@ VkTransformMatrixKHR entityTransform(const Entity &entity, const glm::dvec3 &cam
         const float tx = static_cast<float>(entity.x - camera.x);
         const float ty = static_cast<float>(entity.y - camera.y);
         const float tz = static_cast<float>(entity.z - camera.z);
-        if (entity.hasLocalTransform) {
-            VkTransformMatrixKHR out = entity.localTransform;
-            out.matrix[0][3] += tx;
-            out.matrix[1][3] += ty;
-            out.matrix[2][3] += tz;
-            return out;
-        }
         return translation(tx, ty, tz);
     }
     if (entity.coordinate == World::Coordinates::CAMERA) {
@@ -102,6 +96,15 @@ VkTransformMatrixKHR entityTransform(const Entity &entity, const glm::dvec3 &cam
     }
     const glm::vec3 shift(ubo->cameraViewMatInv[3]);
     return translation(shift.x, shift.y, shift.z);
+}
+
+// The same for a rigid instance, always in the world: its part's own turn, at its entity's position.
+VkTransformMatrixKHR rigidTransform(const RigidInstance &part, const glm::dvec3 &camera) {
+    VkTransformMatrixKHR out = part.localTransform;
+    out.matrix[0][3] += static_cast<float>(part.x - camera.x);
+    out.matrix[1][3] += static_cast<float>(part.y - camera.y);
+    out.matrix[2][3] += static_cast<float>(part.z - camera.z);
+    return out;
 }
 
 glm::mat4 toMatrix(const VkTransformMatrixKHR &transform) {
@@ -183,47 +186,37 @@ const WorldPrepare::ChunkCache &WorldPrepare::refreshChunkCache(Chunks &chunks) 
     const uint64_t version = chunks.contentVersion();
     if (cache.contentVersion == version && cache.slotCount == slots.size()) return cache;
 
-    cache.instances.clear();
-    cache.hitGroupNames.clear();
-    cache.blasOffsets.clear();
-    cache.indexAddresses.clear();
-    cache.positionAddresses.clear();
-    cache.materialAddresses.clear();
-    cache.rayQueryGroups.clear();
-
     // The flat occupancy array lets the walk skip the empty slots (most of them, far out) without touching them.
     const auto &occupied = chunks.occupied();
     const bool useOccupied = occupied.size() == slots.size();
     const glm::ivec4 grid = chunks.chunkGridInfo();
     const size_t gridCount = static_cast<size_t>(grid.x) * grid.y * grid.z;
 
-    uint32_t geometryBase = 0;
-    uint32_t sbtOffset = 0;
-    cache.lodStart = ~size_t(0);
-    for (size_t i = 0; i < slots.size(); i++) {
-        if (useOccupied && occupied[i] == 0) continue;
+    const auto addSlot = [&](size_t i) {
+        if (useOccupied && occupied[i] == 0) return;
         const Chunk1 *chunk = slots[i].get();
-        if (chunk == nullptr || chunk->blas == nullptr) continue;
+        if (chunk == nullptr || chunk->blas == nullptr) return;
 
-        if (i >= gridCount && cache.lodStart == ~size_t(0)) cache.lodStart = cache.instances.size();
-        cache.instances.push_back({chunk->blas, chunk->x, chunk->y, chunk->z, sbtOffset, chunk->minX, chunk->maxX,
-                                   chunk->minZ, chunk->maxZ});
-        cache.blasOffsets.push_back(geometryBase);
-        cache.hitGroupNames.push_back(&kShadowGroup);
+        cache.add({chunk->blas, chunk->blas->address(), i, chunk->x, chunk->y, chunk->z, 0, chunk->minX, chunk->maxX,
+                   chunk->minZ, chunk->maxZ}, &kShadowGroup);
         const auto *groupNames = chunk->geometryGroupNames.get();
         for (uint32_t j = 0; j < chunk->geometryCount; j++) {
-            cache.hitGroupNames.push_back(groupNames != nullptr && j < groupNames->size() ? &(*groupNames)[j]
-                                                                                        : &kDefaultGroup);
-            cache.rayQueryGroups.push_back(rayQueryGroup(*cache.hitGroupNames.back()));
-            cache.indexAddresses.push_back((*chunk->indexBufferAddresses)[j]);
-            cache.positionAddresses.push_back((*chunk->positionBufferAddresses)[j]);
-            cache.materialAddresses.push_back((*chunk->materialBufferAddresses)[j]);
+            const std::string &name = groupNames != nullptr && j < groupNames->size() ? (*groupNames)[j] : kDefaultGroup;
+            cache.addGeometry(&name, rayQueryGroup(name), (*chunk->indexBufferAddresses)[j],
+                              (*chunk->positionBufferAddresses)[j], (*chunk->materialBufferAddresses)[j]);
         }
-        geometryBase += chunk->geometryCount;
-        sbtOffset += chunk->geometryCount + 1;
-    }
-    if (cache.lodStart == ~size_t(0)) cache.lodStart = cache.instances.size();
+    };
 
+    Chunks::SlotChanges changes = chunks.takeSlotChanges();
+    if (changes.all || changes.since != cache.contentVersion || cache.slotCount != slots.size()) {
+        cache.clear();
+        for (size_t i = 0; i < slots.size(); i++) addSlot(i);
+    } else {
+        std::swap(static_cast<ChunkList &>(cache), previousChunks_);
+        cache.replace(previousChunks_, changes.slots, addSlot);
+    }
+
+    cache.lodStart = cache.firstFrom(gridCount);
     cache.contentVersion = version;
     cache.slotCount = slots.size();
     cache.generation++;
@@ -300,31 +293,33 @@ void WorldPrepare::beginEntityFrame() {
     previousEntities_.swap(currentEntities_);
     currentEntities_.clear();
 
-    // Records come in batch order. Of equal hash codes the last one stands, as each replaced the one before.
-    std::sort(previousEntities_.begin(), previousEntities_.end(), [](const EntityRecord &a, const EntityRecord &b) {
-        return a.hashCode != b.hashCode ? a.hashCode < b.hashCode : a.order < b.order;
-    });
-    size_t kept = 0;
+    // At most half full, so a search ends after a step or two.
+    previousPlaces_.assign(std::bit_ceil(previousEntities_.size() * 2 + 1), kNoRecord);
+    // Records come in batch order. Of equal hash codes the last one stands, as each replaces the one before.
     for (size_t i = 0; i < previousEntities_.size(); i++) {
-        if (i + 1 < previousEntities_.size() && previousEntities_[i + 1].hashCode == previousEntities_[i].hashCode) {
-            continue;
-        }
-        if (kept != i) previousEntities_[kept] = std::move(previousEntities_[i]);
-        kept++;
+        previousPlaces_[previousPlace(previousEntities_[i].hashCode)] = static_cast<uint32_t>(i);
     }
-    previousEntities_.erase(previousEntities_.begin() + static_cast<ptrdiff_t>(kept), previousEntities_.end());
+}
+
+size_t WorldPrepare::previousPlace(int hashCode) const {
+    // The hash codes are already well mixed (EntityManager.historyId), but for a few made from names.
+    const size_t mask = previousPlaces_.size() - 1;
+    size_t place = (static_cast<uint32_t>(hashCode) * 0x9E3779B1u >> 7) & mask;
+    while (previousPlaces_[place] != kNoRecord && previousEntities_[previousPlaces_[place]].hashCode != hashCode) {
+        place = (place + 1) & mask;
+    }
+    return place;
 }
 
 const WorldPrepare::EntityRecord *WorldPrepare::previousEntity(int hashCode) const {
-    auto it = std::lower_bound(previousEntities_.begin(), previousEntities_.end(), hashCode,
-                               [](const EntityRecord &record, int code) { return record.hashCode < code; });
-    return it != previousEntities_.end() && it->hashCode == hashCode ? &*it : nullptr;
+    const uint32_t record = previousPlaces_[previousPlace(hashCode)];
+    return record != kNoRecord ? &previousEntities_[record] : nullptr;
 }
 
 void WorldPrepare::recordEntity(int hashCode,
                                 const std::shared_ptr<Entity> &entity,
                                 const VkTransformMatrixKHR &transform) {
-    currentEntities_.push_back({hashCode, static_cast<uint32_t>(currentEntities_.size()), entity, transform});
+    currentEntities_.push_back({hashCode, entity, transform});
 }
 
 // ---- WorldPrepareContext::FrameTable
@@ -420,7 +415,8 @@ void WorldPrepareContext::render() {
     const WorldPrepare::LodWindow lod = prepare->refreshLodCoverage(*chunks, commandBuffer);
     auto entityBatch = entities->entityBatch();
     const size_t chunkInstances = cache.instances.size();
-    const size_t instanceCount = chunkInstances + (entityBatch != nullptr ? entityBatch->entities.size() : 0);
+    const size_t entityInstances = entityBatch != nullptr ? entityBatch->entities.size() + entityBatch->rigid.size() : 0;
+    const size_t instanceCount = chunkInstances + entityInstances;
 
     if (tlasBuilder_ == nullptr) tlasBuilder_ = gpu::TlasBuilder::create(physicalDevice, device, vma);
     tlasBuilder_->clear();
@@ -539,7 +535,7 @@ void WorldPrepareContext::addChunkInstances(const WorldPrepare::ChunkCache &cach
             }
         }
         tlasBuilder_->add(translation(tx, ty, tz), static_cast<uint32_t>(i), mask, instance.sbtOffset, flags,
-                          instance.blas->address());
+                          instance.blasAddress);
 
         // Chunks do not move: last frame's transform is this frame's.
         glm::mat4 objectToWorld(1.0f);
@@ -561,21 +557,10 @@ void WorldPrepareContext::addEntityInstances(WorldPrepare &prepare,
     uint32_t instanceIndex = static_cast<uint32_t>(cache.instances.size());
     uint32_t geometryBase = static_cast<uint32_t>(cache.indexAddresses.size());
     uint32_t sbtOffset = static_cast<uint32_t>(cache.hitGroupNames.size());
-    for (const auto &entity : batch.entities) {
-        if (entity->prebuiltBLAS >= 0) throw std::runtime_error("prebuilt blas not implemented yet!");
-
-        const VkTransformMatrixKHR transform = entityTransform(*entity, cameraPos, ubo);
-        tlasBuilder_->add(transform, instanceIndex, static_cast<uint8_t>(entity->rayTracingFlag), sbtOffset,
+    const auto add = [&](const std::shared_ptr<Entity> &entity, int hashCode, int rayTracingFlag,
+                         const VkTransformMatrixKHR &transform) {
+        tlasBuilder_->add(transform, instanceIndex, static_cast<uint8_t>(rayTracingFlag), sbtOffset,
                           VK_GEOMETRY_INSTANCE_TRIANGLE_FACING_CULL_DISABLE_BIT_KHR, entity->blas->address());
-
-        if ((entity->rayTracingFlag & hand_primary::mask) != 0) {
-            const glm::vec4 bounds = entity->handBoundsValid
-                ? hand_primary::projectPoints(entity->handPositions,
-                    ubo->cameraEffectedViewMat * toMatrix(transform), ubo->cameraProjMat, ubo->handFovScale)
-                : hand_primary::fullScreen();
-            handBounds = {glm::min(glm::vec2(handBounds), glm::vec2(bounds)),
-                          glm::max(glm::vec2(handBounds.z, handBounds.w), glm::vec2(bounds.z, bounds.w))};
-        }
 
         const uint32_t geometryCount = entity->geometryCount;
         const auto *groupNames = entity->geometryGroupNames.get();
@@ -589,10 +574,10 @@ void WorldPrepareContext::addEntityInstances(WorldPrepare &prepare,
             entityPositionAddresses_.push_back((*entity->positionBufferAddresses)[j]);
             entityMaterialAddresses_.push_back((*entity->materialBufferAddresses)[j]);
         }
-        if (entity->hashCode != 0) prepare.recordEntity(entity->hashCode, entity, transform);
+        if (hashCode != 0) prepare.recordEntity(hashCode, entity, transform);
 
         // The motion vectors read last frame's geometry where it kept its size, and last frame's transform.
-        const WorldPrepare::EntityRecord *previous = prepare.previousEntity(entity->hashCode);
+        const WorldPrepare::EntityRecord *previous = prepare.previousEntity(hashCode);
         const Entity *last = previous != nullptr ? previous->entity.get() : nullptr;
         const bool sameGeometries = last != nullptr && last->geometryCount == geometryCount;
         for (uint32_t j = 0; j < geometryCount; j++) {
@@ -607,6 +592,27 @@ void WorldPrepareContext::addEntityInstances(WorldPrepare &prepare,
         geometryBase += geometryCount;
         sbtOffset += geometryCount + 1;
         instanceIndex++;
+    };
+    const auto widenHandBounds = [&](const glm::vec4 &bounds) {
+        handBounds = {glm::min(glm::vec2(handBounds), glm::vec2(bounds)),
+                      glm::max(glm::vec2(handBounds.z, handBounds.w), glm::vec2(bounds.z, bounds.w))};
+    };
+    for (const auto &entity : batch.entities) {
+        if (entity->prebuiltBLAS >= 0) throw std::runtime_error("prebuilt blas not implemented yet!");
+
+        const VkTransformMatrixKHR transform = entityTransform(*entity, cameraPos, ubo);
+        add(entity, entity->hashCode, entity->rayTracingFlag, transform);
+        if ((entity->rayTracingFlag & hand_primary::mask) != 0) {
+            widenHandBounds(entity->handBoundsValid
+                ? hand_primary::projectPoints(entity->handPositions,
+                    ubo->cameraEffectedViewMat * toMatrix(transform), ubo->cameraProjMat, ubo->handFovScale)
+                : hand_primary::fullScreen());
+        }
+    }
+    for (const RigidInstance &part : batch.rigid) {
+        add(part.shape, part.hashCode, part.rayTracingFlag, rigidTransform(part, cameraPos));
+        // Where its corners are on the screen is not worked out.
+        if ((part.rayTracingFlag & hand_primary::mask) != 0) widenHandBounds(hand_primary::fullScreen());
     }
     static const bool profileHandBounds = std::getenv("RADIANTE_HAND_BOUNDS_PROFILE") != nullptr;
     if (profileHandBounds && ubo->frameCounter % 300 == 0) {

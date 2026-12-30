@@ -124,7 +124,6 @@ EntityInput readEntity(const EntitiesBuildTask &task, int entity, size_t firstGe
     };
     if (task.entityHasLocalTransforms != nullptr && task.entityLocalTransforms != nullptr &&
         task.entityHasLocalTransforms[entity] != 0) {
-        input.hasLocalTransform = true;
         std::memcpy(&input.localTransform, task.entityLocalTransforms + static_cast<size_t>(entity) * 12,
                     12 * sizeof(float));
     }

@@ -57,13 +57,16 @@ is Radiante as it was.
 
 ## Frame rate, apart from the views
 
-Three things cost the same with one player, but are paid for each:
+Four things cost the same with one player, but are paid for each:
 
 - **A shader pack's expressions** (`"condition": "!PHONE_SKY_READY"`, dispatch sizes) were read again in every frame, about a hundred of them, next to the names of all
   the settings. Now they are compiled once (`shader_pack/compiled_expressions.cpp`). Recording a view went from 1.7 to 0.6 ms of the processor.
 - **Clouds** were one mesh around the camera, built again at every cell it crossed: 30 ms every 12 blocks, and in every tick while their colour changes. They are tiles now
   (`CloudGeometry`), built once and shared by all views, and only their hue counts, as it is all the shaders look at.
-- **Entities**: collecting and handing over the mobs takes about 1 ms a view in the arena. Not touched.
+- **Entities**: a crowd of 120 is a thousand parts of models, each placed by itself. The renderer copied the whole record of its shape for every part in every
+  frame; now it is one line with a pointer to it (`RigidInstance`), and last frame's are found in a small table instead of being put in order.
+- **The list of sections** (`section_list.hpp`) was made again whole, some 5,000, whenever one changed, which while the world loads is in half of the frames. What
+  lies between those that changed is now taken over as it was.
 
 What is left is the graphics card's, and it depends on the pixels: two halves cost about the same as one whole. At 4K, a half takes Flux 4.9 ms, shared out in some forty
 passes of which none takes more than 0.5. In PT, tracing alone is 6 to 15 ms and DLSS 2.
@@ -72,6 +75,9 @@ Memory: two halves need the images of one whole. The terrain is held twice, and 
 
 ## Not chosen
 
+- **Collecting a mob once for the players who both see it.** Each `ClientLevel` has its own copy of it, with an age and steps of its own. Compared part by part, a third of
+  the poses are the same once one player has been away, and of 15 cows or chickens that walk, 0 to 3. Finding out takes comparing states that are never equal (the distance to
+  the camera is in them, and new item models every frame), so it would cost the most for those that move, which are the ones that take time.
 - **Only mixins from Couchcraft.** They reach the Java caches, not the jitter, the histories or the faces of Flux, which are in C++ and shaders.
 - **A second `Renderer`.** Textures twice in memory and NGX started twice on the same device.
 - **One picture with two cameras inside.** The fastest on paper, but it touches every shader and can't draw two dimensions.

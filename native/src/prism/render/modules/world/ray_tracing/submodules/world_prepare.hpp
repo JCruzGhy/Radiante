@@ -3,6 +3,7 @@
 #include "common/shared.hpp"
 #include "prism/all_extern.hpp"
 #include "prism/gpu/gpu.hpp"
+#include "prism/render/modules/world/ray_tracing/submodules/section_list.hpp"
 
 #include <array>
 #include <cstdint>
@@ -39,31 +40,15 @@ class WorldPrepare : public SharedObject<WorldPrepare> {
     std::shared_ptr<WorldPrepareContext> context(uint32_t frameIndex) const;
 
   private:
-    struct ChunkInstance {
-        std::shared_ptr<gpu::BLAS> blas;
-        int x, y, z;
-        uint32_t sbtOffset;
-        // The blocks its geometry spans along x and z (Chunk1::minX).
-        int minX, maxX, minZ, maxZ;
-    };
+    using ChunkList = SectionList<std::shared_ptr<gpu::BLAS>>;
 
-    struct ChunkCache {
+    struct ChunkCache : ChunkList {
         uint64_t contentVersion = ~0ull;
         size_t slotCount = 0;
         // Counts the rebuilds; what is derived from the cache remembers the generation it was derived from.
         uint64_t generation = 0;
-        std::vector<ChunkInstance> instances;
         // Instances from here on are Distant Horizons terrain (the slots past the chunk grid).
         size_t lodStart = 0;
-        // Per instance its shadow slot, then one name per geometry. They point into the chunks' own name lists, which
-        // the frame retainer keeps alive while a frame may still use them; copying them cost an allocation each.
-        std::vector<const std::string *> hitGroupNames;
-        std::vector<uint32_t> blasOffsets;
-        std::vector<uint64_t> indexAddresses;
-        std::vector<uint64_t> positionAddresses;
-        std::vector<uint64_t> materialAddresses;
-        // Per geometry its hit group's number (rayQueryGroup), where a device traces with ray queries only.
-        std::vector<uint32_t> rayQueryGroups;
     };
 
     // A ray tracing pass's hit group table and every hit record's group as resolved against it: the chunks' part,
@@ -91,7 +76,6 @@ class WorldPrepare : public SharedObject<WorldPrepare> {
 
     struct EntityRecord {
         int hashCode;
-        uint32_t order;
         std::shared_ptr<Entity> entity;
         VkTransformMatrixKHR transform;
     };
@@ -106,11 +90,15 @@ class WorldPrepare : public SharedObject<WorldPrepare> {
     // with: an entity found there again gets its buffers and transform of then for its motion vectors.
     void beginEntityFrame();
     const EntityRecord *previousEntity(int hashCode) const;
+    // Where previousPlaces_ has that hash code, or where it would go.
+    size_t previousPlace(int hashCode) const;
     void recordEntity(int hashCode, const std::shared_ptr<Entity> &entity, const VkTransformMatrixKHR &transform);
 
     std::weak_ptr<Framework> framework_;
 
     ChunkCache chunkCache_;
+    // What it was made from last, emptied: for its memory.
+    ChunkList previousChunks_;
     // Keyed by the address of a pass's group table, so they are dropped whenever the passes are made again.
     std::vector<HitGroupTable> hitGroupTables_;
 
@@ -119,7 +107,10 @@ class WorldPrepare : public SharedObject<WorldPrepare> {
     size_t lodCoverageStart_ = ~size_t(0);
     size_t lodCoverageEnd_ = ~size_t(0);
 
+    static constexpr uint32_t kNoRecord = ~0u;
     std::vector<EntityRecord> previousEntities_;
+    // A hash table over previousEntities_, a power of two long: putting a thousand in order every frame took longer.
+    std::vector<uint32_t> previousPlaces_;
     std::vector<EntityRecord> currentEntities_;
 
     std::vector<std::shared_ptr<WorldPrepareContext>> contexts_;
