@@ -1,6 +1,6 @@
 # Estado de Radiante para Couchcraft
 
-**1.4.0-couch.3** · Minecraft 26.4.1 · Rama `feat/1.4.0-couch.3` · 30 de diciembre de 2026
+**1.4.0-couch.4** · Minecraft 26.4.1 · Rama `feat/1.4.0-couch.4` · 30 de diciembre de 2026
 
 **Funciona con dos jugadores, y con cuatro.** Cada uno ve su mundo, limpio, juntos o en dimensiones distintas. Parte de
 [Radiante](https://github.com/Gabrieli2806/Radiante) 1.4.0 y de lo que su autor ha publicado después, hasta el 30 de diciembre (`2025766e`).
@@ -22,7 +22,33 @@ lo que ahorra. Una instalación nueva lo trae encendido.
 
 *Native* no suaviza los bordes, y las hojas lejanas parpadean con el viento. PT se ve algo mejor en luces y reflejos, pero va a la mitad, y su autor lo ha retirado.
 
-## Qué trae la 1.4.0-couch.3
+## Qué trae la 1.4.0-couch.4
+
+Alivia el procesador. La imagen es la misma.
+
+- [x] **Mientras carga el mundo, solo se rehacen las secciones de terreno que cambian.** Antes, la lista entera, unas 5.000, en la mitad de los fotogramas.
+- [x] **Cada pieza de criatura cuesta menos.** Entre 120 criaturas son unas mil, y por cada una se copiaba una ficha entera.
+- [x] **Lo que se guarda de un fotograma a otro ya no se busca por su nombre** cada vez.
+
+| Dos jugadores a 4K, Flux y DLSS en Quality | couch.3 | couch.4 | Gráfica, ahora |
+| --- | --- | --- | --- |
+| **Entre 120 criaturas**, con el mundo cargando | 93, 93 y 96 FPS | **107, 109 y 112** | 88 a 90 %. Antes, 72 a 80 % |
+| Las mismas, al volver P2 de lejos | 118 a 121 | 120 a 126 | 95 a 97 % |
+| Volando juntos | 128 y 129 | **137 y 138** | 90 y 93 % |
+| Volando separados | 147 y 147 | 148 y 150 | 96 % |
+| En la arena | 122 y 122 | 121 y 122 | |
+| Separados, P2 a 3000 bloques | 72 y 73 | 70 y 88 | Sin medir. Depende de dónde caiga P2: no sirve para comparar |
+
+El 1 % más lento volando juntos baja de 19 a 20 ms a 15 o 16. Con un solo jugador en la arena da lo mismo, 150 FPS de media en cuatro partidas de cada versión.
+
+**Compartir las criaturas entre los dos jugadores no se ha hecho.** Era el plan, pero al medirlo solo coincidía la postura de 1 de cada 3, y casi ninguna de las que andan. El motivo, en
+[VIEWS.md](VIEWS.md).
+
+Comprobado con el jar final: `endurance` con cuatro, 9 de 9; lluvia; cambio de ajustes; las 12 pruebas del motor, una nueva; y el verificador de Vulkan con dos jugadores. Mirada la imagen de
+criaturas con armadura, brillo, contorno, ojos y luz propia, sus sombras y su reflejo en el agua: con uno, juntos, a 3000 bloques, con P2 en el Nether y andando. **Mirarla sirvió:** a mitad
+de camino habían desaparecido las nubes, y ningún número lo decía. **No se han repetido** las demás partidas de la tabla de abajo, ni PT más que al cambiar de ajustes.
+
+## Qué trajo la 1.4.0-couch.3
 
 - [x] **La profundidad para lo que dibujan otros mods se escribe de una vez,** no con tres pasadas a la pantalla: de 0,57 a 0,05 ms a 4K, y 66 MB menos por imagen. Coincide con la de
   antes en el 99,997 % de los bits, y el resto varía igual entre dos partidas de la misma versión.
@@ -128,10 +154,12 @@ usa una opción de sincronización (`SHADER_BINDING_TABLE_READ`) sin pedir la ex
 ## Qué falta
 
 - [ ] **Jugar una tarde de verdad**, con los mandos y en la tele. Todo lo anterior lo ha jugado una máquina.
-- [ ] **Al entrar o salir alguien** hay un parón de 0,1 a 0,3 segundos: se rehace la imagen de todos, porque cambia el tamaño de cada parte.
+- [ ] **Al entrar o salir alguien** hay un parón: se rehace la imagen de todos, porque cambia el tamaño de cada parte. A 4K con DLSS son unos 0,3 segundos por cada vista, y 0,2 de ellos son
+  volver a hacer los pasos de Flux, que no cambian con el tamaño. Quitarlo es separar en el módulo de trazado lo que depende del tamaño: no sale sencillo.
+- [ ] **Un aviso del verificador al entrar alguien con DLSS** (`vkDestroyImage-image-01000`): DLSS destruye una imagen suya que cree aún en uso. Ya estaba en la couch.3, que se comprobó sin DLSS. No
+  se ha visto que haga nada.
 - [ ] **HDR con la pantalla dividida** no da las luces más fuertes. Con uno solo, sí.
-- [ ] **Entre muchas criaturas a 1440p** manda el procesador (100 FPS con 120). Recoger las criaturas cuesta 1,6 ms por jugador. A 4K manda la gráfica.
-- [ ] **Mientras carga el terreno**, preparar la escena cuesta 0,5 ms más por jugador: la lista de secciones se rehace entera cada vez que cambia una.
+- [ ] **Entre muchas criaturas a 1440p** manda el procesador (100 FPS con 120, antes de la couch.4). A 4K, recogerlas y pasarlas al motor cuesta ahora 1,5 ms por jugador, de 1,8.
 - [ ] **El terreno se guarda dos veces** aunque los jugadores estén juntos. Con 16 GB sobra: con dos a 4K son unos 6.
 - [ ] **Sin probar:** AMD e Intel, NeoForge y Forge, y la realidad virtual, que comparte parte de este código.
 

@@ -1,6 +1,6 @@
 # Próximas versiones: más rendimiento sin perder nada
 
-30 de diciembre de 2026. **Hechas las versiones 2 y 3.** Los tiempos de la primera tabla son de antes de ellas. Lo medido se dice que está medido; las ganancias de cada paso son estimaciones hasta que se prueben.
+30 de diciembre de 2026. **Hechas las versiones 2, 3 y 4.** Los tiempos de la primera tabla son de antes de ellas. Lo medido se dice que está medido; las ganancias de cada paso son estimaciones hasta que se prueben.
 
 **Meta:** dos jugadores a 4K con Flux por encima de 120 FPS (8,3 ms por fotograma) también en lo más cargado, con la imagen de ahora.
 
@@ -55,16 +55,25 @@ Lo nuevo de Radiante cuesta un 5 % de FPS con *Native* (88 en vez de 93): hace m
 - [x] **La profundidad para Minecraft** (`mc_depth`), de 0,57 a 0,05 ms a 4K: se dibuja directamente en su textura.
 - [x] **Medir entre 120 criaturas con DLSS.** 94 FPS con la gráfica al 82 %. **Ahí manda el procesador,** así que la versión 4 pasa delante.
 
-## Versión 4 · `couch.4` · El procesador
+## Versión 4 · `couch.4` · El procesador · Hecha
 
-**Es la siguiente.** Entre 120 criaturas, con DLSS, la gráfica se queda al 82 %: tardaría unos 8,7 ms y el fotograma tarda 10,7. Quitando de 1,2 a 2 ms al procesador, de 94 a
-unos 106 a 115 FPS. A partir de ahí vuelve a mandar la gráfica.
+Lo que salió al medir, en ms de procesador por vista entre 120 criaturas a 4K:
 
-- [ ] **Criaturas.** Recogerlas cuesta 1,6 ms por jugador entre 120. Estando juntos, los dos recogen las mismas: preparar una vez lo que no depende de la cámara.
-- [ ] **Terreno mientras carga.** La lista de secciones, unas 5.000, se rehace entera cada vez que cambia una: 0,5 ms por jugador. Cambiar solo la que toca.
-- [ ] **El parón al entrar o salir alguien,** de 0,1 a 0,3 segundos. Ver qué parte se puede preparar antes de cambiar el tamaño.
+| Parte | couch.3 | couch.4 |
+| --- | --- | --- |
+| Lista de terreno y colocarlo, mientras carga | 0,56 a 0,69 | **0,25 a 0,27** |
+| Colocar las criaturas en la escena | 0,30 a 0,31 | **0,19 a 0,20** |
+| Pasar las piezas al motor | 0,22 a 0,24 | **0,15 a 0,19** |
+| Todo el motor (`native`) | 1,8 a 2,2 | **1,1 a 1,4** |
+| Recoger las criaturas en Java | 0,96 a 1,02 | 0,83 a 0,91 |
 
-Son archivos de Java y de C++ que el autor también toca: cambios pequeños.
+- [x] **Terreno mientras carga.** Ya solo se rehacen las secciones que cambian. Pesaba más de lo previsto: la escena de las criaturas se mide con el mundo aún cargando.
+- [x] **Criaturas, cada pieza más barata.** 120 son unas mil piezas, y por cada una se copiaba una ficha entera.
+- [x] **Compartir las criaturas entre los dos jugadores: descartado.** Se comparó pieza a pieza. Si uno se ha alejado y vuelve, solo coincide la postura de 1 de cada 3, y casi ninguna de las que andan:
+  cada jugador lleva su cuenta de pasos y de edad de cada una. Lo hecho en su lugar ayuda a todas, y también con uno solo.
+- [ ] **El parón al entrar o salir alguien,** de 0,3 segundos por vista a 4K. No sale sencillo: 0,2 son volver a hacer los pasos de Flux, que no han cambiado, solo el tamaño. Habría que
+  separar en el módulo de trazado lo que depende del tamaño de lo que no, y el autor lo toca a menudo.
+- [x] **Probado y quitado,** porque no se notaba: no recorrer cada vez las secciones pendientes, y no fabricar los textos de depuración.
 
 ## Versión 5 · `couch.5` · Cada zona, solo lo suyo
 
@@ -98,6 +107,7 @@ Con dos va a 45 FPS a 4K con DLSS. El autor midió su reparto en [performance-au
 | Atajos para hojas y hierba (*opacity micromaps*) | Ya los usa |
 | ReSTIR para las lámparas | El autor lo midió: más lento y con manchas |
 | Menos rayos, menos distancia o menos efectos por defecto | Es perder imagen, no optimizar. Siguen en los ajustes para quien los quiera |
+| Recoger una vez las criaturas que ven los dos | Medido: las que andan no están en la misma postura en los dos mundos |
 | Un solo terreno para los dos cuando van juntos | Ahorra memoria, que sobra, y no FPS. El motivo, en [VIEWS.md](VIEWS.md) |
 
 ## Reglas para no perder nada
@@ -110,4 +120,4 @@ Con dos va a 45 FPS a 4K con DLSS. El autor midió su reparto en [performance-au
 
 ## Orden
 
-4 y luego 5; la 6, solo si hace falta. La 4 sube los FPS donde más bajan, que es entre criaturas.
+La 5; la 6, solo si hace falta. Desde la 4 vuelve a mandar la gráfica casi siempre, que es lo que alivia la 5.

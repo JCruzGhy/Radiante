@@ -50,6 +50,7 @@ De lo que salga: si depende de dónde está la cámara o de lo que se dibujó an
 | `client/view/PerView.java`, `NativeViews.java` | Algo por cada jugador, y el aviso al motor |
 | `render/view.hpp` | Para qué jugador trabaja cada hilo |
 | `client/render/CloudFaces.java` | Las caras de las nubes, juntando las iguales. Con su prueba |
+| `ray_tracing/submodules/section_list.hpp` | La lista de secciones que se dibujan, y cómo rehacer solo las que cambian. Con su prueba, `section_list_test.cpp` |
 | `shader_pack/compiled_expressions.*` | Las fórmulas de los shaders, compiladas una vez. Con su prueba en `native/src/tools/` |
 | `native/build-portable.bat`, `docs/couch/`, `.claude/rules/` | Compilar aquí, y nuestros documentos |
 
@@ -71,6 +72,8 @@ De lo que salga: si depende de dónde está la cámara o de lo que se dibujó an
 | `RendererProxy` | Tres órdenes nuevas al motor: `openView`, `selectView` y `closeView` |
 | `PipelineCompile` | El hilo que construye el motor lo hace para el jugador que lo pidió. El aviso de que está listo solo sale si ha tardado |
 | `FrameGeneration`, `PhotoMode` | Apagados con la pantalla dividida |
+| `EntityManager`, `EntityUpload`, `BlockEntityCache`, `RigidPartCache`, `CloudGeometry` | `PendingLayer` lleva la dirección de sus dos nombres (`nameAddress`, `contentNameAddress`) en vez de buscarlos por texto en cada fotograma. **Si choca:** una capa nueva que se guarde entre fotogramas pasa la suya al crearse |
+| `BlockEmissionControls` | Una línea: sin colores de luz puestos por nadie, no se busca el de cada cara. Se puede quitar sin romper nada |
 
 ### C++
 
@@ -80,9 +83,11 @@ De lo que salga: si depende de dónde está la cámara o de lo que se dibujó an
 | `render_framework.*` | Un `Framework` por jugador: `init(main, view)`, `closeView`, `slotBase`. Cada función que dibuja o construye empieza con `prism::view::Scope` | Toda función nueva que dibuje o construya necesita esa línea |
 | `pipeline.*` | `buildAs` (copiar la descripción) y `closeView` | |
 | `retire.*` | Los turnos de todos los jugadores en una lista, y `drain` respeta los que aún no se han enviado | Lo más delicado: leer «Rules» en VIEWS |
-| `chunks.*` | `contentVersion`, `geometryVersion` y los cambios de luz eran globales | |
+| `chunks.*` | `contentVersion`, `geometryVersion` y los cambios de luz eran globales. `bumpContentVersion` es ahora `slotChanged(id)` o `everySlotChanged()` | Todo sitio nuevo que cambie lo que dibuja una sección tiene que llamar a una de las dos: si no, la gráfica sigue viendo la vieja |
+| `entities.*` | Las piezas de criatura van en `EntityBatch::rigid`, no copiadas como `Entity` | Lo que recorra `entities` tiene que recorrer también `rigid` |
+| `world_prepare.*` | `refreshChunkCache` usa `section_list.hpp`. Las criaturas del fotograma anterior se buscan en una tabla | |
 | `textures.*` | Cada textura se enlaza en el motor de todos | |
-| `buffers.cpp`, `world_prepare.cpp`, `photo_mode.cpp`, `gpu_profiler.cpp` | Una o dos líneas, por lo anterior | |
+| `buffers.cpp`, `photo_mode.cpp`, `gpu_profiler.cpp` | Una o dos líneas, por lo anterior | |
 | `jni_support.*`, `Options.cpp`, `Pipeline.cpp`, `RendererProxy.cpp` | `guardEveryView` en lugar de `guard` para lo que es de todos | Un ajuste nuevo que toque el motor necesita `guardEveryView` |
 | `execution_script.cpp`, `runtime_resources.cpp`, `shader_pack.*` | Preguntan primero a las fórmulas ya compiladas | Se puede quitar entero sin romper nada: solo es velocidad |
 | `render_framework.cpp`, `idle()` | Mira las vistas de todos antes de borrar | Que recorra `Renderer::frameworks()` |
@@ -103,6 +108,7 @@ Estos arreglos sirven también con un solo jugador. Si los aceptara, serían cos
 - las manchas al girar en habitaciones oscuras (`flux/smooth.comp`),
 - los pasos de Flux sin nada que hacer (`flux_frame.py`),
 - la profundidad en una pasada (`mc_depth.*`): un 7 % más de FPS a 4K con DLSS,
+- la lista de terreno y las piezas de criatura (`section_list.hpp`, `entities.*`),
 - compilar con Ninja (`0014a923`).
 
 Y un fallo suyo que ha salido al pasar el verificador de Vulkan: `gpu/sbt.cpp` usa `VK_ACCESS_2_SHADER_BINDING_TABLE_READ_BIT_KHR` sin pedir
