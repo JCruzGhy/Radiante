@@ -18,7 +18,7 @@ class McDepthWriter {
     struct Target {
         VkImage image = VK_NULL_HANDLE;
         VkFormat format = VK_FORMAT_UNDEFINED;
-        // zScale, zOffset, wScale, wOffset of Minecraft's projection; see mc_depth.comp.
+        // zScale, zOffset, wScale, wOffset of Minecraft's projection; see mc_depth.frag.
         float projection[4] = {0.0f, 0.0f, 0.0f, 0.0f};
     };
 
@@ -36,23 +36,20 @@ class McDepthWriter {
     void reset();
 
   private:
-    // What one target size needs. Some mods draw extra views at a size of their own between the main ones every few
-    // frames (Vivecraft's handheld camera): a few sizes are kept, rather than making these again on every switch.
-    struct SizedResources {
+    // Some mods draw extra views at a size of their own between the main ones every few frames (Vivecraft's handheld
+    // camera): the pipelines of a few sizes are kept, rather than making one again on every switch.
+    struct SizedPipeline {
         uint32_t width = 0;
         uint32_t height = 0;
-        // The converted depth, as a colour image the shader can write.
-        std::shared_ptr<gpu::DeviceLocalImage> depth;
-        // A colour image cannot be copied into a depth image, but a buffer can: the values go through this one.
-        std::shared_ptr<gpu::DeviceLocalBuffer> transfer;
-        // One per frame slot.
-        std::vector<std::shared_ptr<gpu::DescriptorTable>> tables;
+        std::shared_ptr<gpu::GraphicsPipeline> pipeline;
     };
     static constexpr size_t MAX_SIZES = 4;
 
-    SizedResources &resourcesFor(Framework &framework, uint32_t width, uint32_t height, uint32_t frameCount);
+    const std::shared_ptr<gpu::GraphicsPipeline> &pipelineFor(Framework &framework, uint32_t width, uint32_t height);
 
     // Oldest first.
-    std::vector<SizedResources> sizes_;
-    std::shared_ptr<gpu::ComputePipeline> pipeline_;
+    std::vector<SizedPipeline> sizes_;
+    // One per frame slot.
+    std::vector<std::shared_ptr<gpu::DescriptorTable>> tables_;
+    std::shared_ptr<gpu::RenderPass> renderPass_;
 };
