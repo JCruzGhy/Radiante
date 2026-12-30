@@ -1,6 +1,6 @@
 # Próximas versiones: más rendimiento sin perder nada
 
-30 de diciembre de 2026. **Plan, sin empezar.** Lo medido se dice que está medido; las ganancias de cada paso son estimaciones hasta que se prueben.
+30 de diciembre de 2026. **Hecha la versión 2, sin subir.** Lo medido se dice que está medido; las ganancias de cada paso son estimaciones hasta que se prueben.
 
 **Meta:** dos jugadores a 4K con Flux por encima de 120 FPS (8,3 ms por fotograma) también en lo más cargado, con la imagen de ahora.
 
@@ -11,7 +11,8 @@ RTX 5080, 4K, dos jugadores en la arena, Flux sin reescalar: 93 FPS, **10,8 ms**
 | Parte | ms de cada fotograma |
 | --- | --- |
 | Dibujar las dos vistas | 9,4 |
-| Todo lo demás: menús, juntar las vistas, enseñar la imagen | 1,4. **Nadie lo ha medido por dentro** |
+| Copiar la profundidad para lo que Minecraft dibuja encima (`mc_depth`) | 0,6 |
+| Lo demás: menús, juntar las vistas, enseñar la imagen | 0,8 |
 
 Cada vista cuesta 4,7 ms, repartidos en unos cuarenta pasos pequeños. Ninguno destaca, así que no hay un arreglo único: hay que quitar trabajo de muchos.
 
@@ -25,7 +26,7 @@ Cada vista cuesta 4,7 ms, repartidos en unos cuarenta pasos pequeños. Ninguno d
 
 La última fila sale de una medida con un jugador a 4K: cinco pasos que en seco no pintan nada suman 0,38 ms.
 
-## Ya mismo, sin programar: DLSS en Quality
+## Sin programar: DLSS en Quality
 
 Con Flux nunca se había medido. Dos jugadores a 4K, el mismo día y en el mismo sitio (la fila sin reescalar es de la noche anterior):
 
@@ -36,34 +37,22 @@ Con Flux nunca se había medido. Dos jugadores a 4K, el mismo día y en el mismo
 | DLSS, Performance | 130 | 148 | 0,20. En un sitio oscuro, 1,5 |
 | DLSS, Quality, con *Ray Reconstruction* | 70 | 82 | 0,10 |
 
-**Quality da un 25 % más.** En las capturas no se ve peor, pero falta mirarlo en la tele y en movimiento. *Ray Reconstruction* hay que dejarlo **apagado** con Flux: a
+**Quality da un 25 % más y quita el parpadeo de las hojas**, que con *Native* no tienen quien les suavice los bordes. Es lo recomendado. Falta mirarlo en la tele. *Ray Reconstruction* hay que dejarlo **apagado** con Flux: a
 4K cuesta más que todo lo que ahorra.
 
-## Versión 2 · `couch.2` · Traer lo nuevo de Radiante, y no hacer lo que no se ve
+## Versión 2 · `couch.2` · Hecha
 
-**Primero, lo nuevo.** El 29 y el 30 de diciembre el autor ha publicado 32 cambios (hasta `2025766e`), y tres afectan a este plan:
+- [x] **Lo nuevo de Radiante,** 32 cambios hasta `2025766e`. Chocaron cuatro archivos. Flux es ahora su modo principal, PT está retirado, y los pasos se llaman `flux_...`.
+- [x] **Las manchas que venían con ello** en habitaciones oscuras, al girar.
+- [x] **Saltarse la lluvia, la nieve y el relieve que no hay.** 0,28 ms menos con un jugador a 4K. En los FPS no se distingue de la diferencia entre dos partidas iguales.
+- [x] **Medir lo de fuera del trazado.** 0,57 ms son copiar la profundidad, `mc_depth`.
+- [x] **DLSS en Quality** como recomendado.
 
-- **Flux es ahora su modo principal, y PT queda retirado:** se puede elegir, pero lo nuevo se hará para Flux. Es el que usamos.
-- **Los pasos de Flux se llaman `flux_...`** en vez de `phone_...`. Este plan ya usa los nombres nuevos. Tocar los shaders antes de traerlos sería hacerlo dos veces.
-- **Una instalación nueva trae *Ray Reconstruction* encendido.** Con dos a 4K hay que apagarlo.
-
-También arregla la luz de habitaciones y cuevas, el HDR, y la memoria de los hilos del terreno, que aquí ya estaba arreglada.
-
-- [ ] **Unirlo y repetir las pruebas y las medidas.** En un ensayo chocan cuatro archivos: `ChunkManager.java`, `retire.cpp`, `retire.hpp` y `native/src/tools/CMakeLists.txt`.
-  Las medidas de esta página son de antes, así que hay que volver a tomarlas.
-
-**Después, lo más seguro:** la imagen tiene que salir idéntica. En la versión nueva del autor estos pasos siguen haciéndose siempre.
-
-- [ ] **Medir los 1,4 ms de fuera del trazado.** Es lo primero, porque puede ser lo más fácil de recortar, o no poderse tocar.
-- [ ] **Saltarse la lluvia y la nieve en seco** (`flux_fall`, `flux_snow`, `flux_rain`). Hoy recorren toda la pantalla para no hacer nada. `flux_fall` tiene que
-  pasar una vez más al dejar de llover, para borrar su capa.
-- [ ] **Hacer solo uno de los dos pasos de relieve** (`flux_carve`, `flux_carve_smooth`). Según los ajustes, uno de ellos nunca hace nada.
-- [ ] **Elegir Flux con DLSS en Quality** como recomendado, si en la tele convence.
-
-Ganancia esperada: 0,3 a 0,4 ms, un 3 %, más lo que salga de los 1,4. Toca `configs.json` y `ray_tracing_frames.cpp`: fácil de unir con versiones nuevas de Radiante.
+Lo nuevo de Radiante cuesta un 5 % de FPS con *Native* (88 en vez de 93): hace más con la luz.
 
 ## Versión 3 · `couch.3` · Cada zona, solo lo suyo
 
+- [ ] **La profundidad para Minecraft** (`mc_depth`), 0,57 ms a 4K. Solo hace falta si se dibuja algo encima del mundo: ver cuándo, y si se puede hacer más barata.
 - [ ] **Partir la pantalla en cuadros de 8×8** y apuntar cuáles tienen agua, cristal, brillo o cielo. Los pasos de cada cosa se lanzan solo en esos cuadros, y la
   gráfica decide cuántos (`vkCmdDispatchIndirect`).
 - [ ] **Leer menos memoria por píxel.** Flux guarda 96 bytes de estado por píxel (`flux_state`), y casi todos los pasos lo leen. Probar primero a juntar
@@ -116,5 +105,4 @@ Con dos va a 45 FPS a 4K con DLSS. El autor midió su reparto en [performance-au
 
 ## Orden
 
-2, 3 y 4; la 5, solo si hace falta. La parte de optimizar de la 2 es corta y dice cuánto hay fuera del trazado. Si con DLSS y la 2 ya se pasa de 120 FPS en lo más cargado, la 3 deja de correr prisa y conviene hacer antes
-la 4, que quita tirones.
+3 y 4; la 5, solo si hace falta. Con DLSS ya van entre 114 y 127 FPS, así que conviene empezar por `mc_depth` y por la 4, que quita tirones.

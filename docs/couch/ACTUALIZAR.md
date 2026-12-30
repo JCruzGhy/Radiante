@@ -15,7 +15,9 @@ git merge upstream/mc/26.4
 Después, `mod_version` a `<su versión>-couch.1`, [compilar](COMPILAR.md) con las pruebas (`cmd //c 'native\build-portable.bat test'` y `./gradlew.bat build`),
 y jugar las partidas `radiante` y `endurance` de Couchcraft con uno, dos y cuatro jugadores.
 
-Con lo publicado hasta el 30 de diciembre de 2026 el ensayo no da ningún choque.
+Unido hasta `2025766e`, del 30 de diciembre de 2026. Chocaron `ChunkManager`, `retire.*` y `tools/CMakeLists.txt`, por los dos lados tocando lo mismo.
+
+**Mirar también la imagen, no solo los FPS.** Aquella vez los cambios traían manchas al girar que ninguna prueba veía. Las partes `room` y `trees` de la partida `radiante` lo miden.
 
 ## Las dos reglas que hay que mantener
 
@@ -63,7 +65,7 @@ De lo que salga: si depende de dónde está la cámara o de lo que se dibujó an
 
 | Archivo | Qué más |
 | --- | --- |
-| `ChunkManager` | Los hilos que construyen eligen su jugador al empezar y **liberan su memoria al acabar**. Las construcciones pendientes se cuentan por rejilla. `markAllDirty` y `shutdownAll` son para todos |
+| `ChunkManager` | Los hilos que construyen eligen su jugador al empezar. Las construcciones pendientes se cuentan por rejilla. `markAllDirty` y `shutdownAll` son para todos |
 | `CloudGeometry` | **Rehecho entero**: las nubes van en baldosas que se construyen una vez. `EntityWeather` y `EntityUpload` cambian por esto. **Si choca:** mirar qué ha cambiado él y pasarlo a mano |
 | `LodTerrain`, `DistantHorizonsCompat` | El terreno lejano, uno por jugador. |
 | `RendererProxy` | Tres órdenes nuevas al motor: `openView`, `selectView` y `closeView` |
@@ -83,17 +85,21 @@ De lo que salga: si depende de dónde está la cámara o de lo que se dibujó an
 | `buffers.cpp`, `world_prepare.cpp`, `photo_mode.cpp`, `gpu_profiler.cpp` | Una o dos líneas, por lo anterior | |
 | `jni_support.*`, `Options.cpp`, `Pipeline.cpp`, `RendererProxy.cpp` | `guardEveryView` en lugar de `guard` para lo que es de todos | Un ajuste nuevo que toque el motor necesita `guardEveryView` |
 | `execution_script.cpp`, `runtime_resources.cpp`, `shader_pack.*` | Preguntan primero a las fórmulas ya compiladas | Se puede quitar entero sin romper nada: solo es velocidad |
+| `render_framework.cpp`, `idle()` | Mira las vistas de todos antes de borrar | Que recorra `Renderer::frameworks()` |
+| `tools/flux_frame.py`, `ray_tracing_frames.cpp`, `ray_tracing_internal.hpp` | Los pasos de Flux que no tienen nada que hacer se saltan | `configs.json` no se une a mano: se acepta lo suyo y se ejecuta `flux_frame.py` |
+| `flux/smooth.comp` | Lo recién visto mezcla más lejos | Se puede quitar sin romper nada: vuelven las manchas |
 | `native/CMakeLists.txt`, `tools/CMakeLists.txt` | Compilar con Ninja, y la prueba nueva | |
 
 `native/include` lo genera Gradle: si choca, se compila Java y se guarda lo que salga.
 
 ## Lo que se podría ofrecer al autor
 
-Cuatro arreglos sirven también con un solo jugador. Si los aceptara, serían cuatro cosas menos que mantener:
+Estos arreglos sirven también con un solo jugador. Si los aceptara, serían cosas que no habría que mantener:
 
 - las fórmulas compiladas una sola vez (`d6e81b44`),
 - las nubes en baldosas (`f40f37c4`): quita un tirón de 30 ms cada 12 bloques,
-- la memoria de los hilos que construyen terreno (`a4c84720`),
+- las manchas al girar en habitaciones oscuras (`flux/smooth.comp`),
+- los pasos de Flux sin nada que hacer (`flux_frame.py`),
 - compilar con Ninja (`0014a923`).
 
 Y un fallo suyo que ha salido al pasar el verificador de Vulkan: `gpu/sbt.cpp` usa `VK_ACCESS_2_SHADER_BINDING_TABLE_READ_BIT_KHR` sin pedir

@@ -1,9 +1,9 @@
 # Estado de Radiante para Couchcraft
 
-**1.4.0-couch.1** · Minecraft 26.4.1 · Rama `feat/1.4.0-couch.1` · 30 de diciembre de 2026
+**1.4.0-couch.2** · Minecraft 26.4.1 · Rama `feat/1.4.0-couch.2` · 30 de diciembre de 2026
 
 **Funciona con dos jugadores, y con cuatro.** Cada uno ve su mundo, limpio, juntos o en dimensiones distintas. Parte de
-[Radiante](https://github.com/Gabrieli2806/Radiante) 1.4.0 y un arreglo suyo posterior para Linux.
+[Radiante](https://github.com/Gabrieli2806/Radiante) 1.4.0 y de lo que su autor ha publicado después, hasta el 30 de diciembre (`2025766e`).
 
 Este repositorio es una copia de Radiante para que funcione con [Couchcraft](https://github.com/JCruzGhy/Couchcraft): varios jugadores en la misma pantalla, con
 trazado de rayos.
@@ -17,12 +17,34 @@ trazado de rayos.
 
 ## Qué poner en los ajustes
 
-Para la tele a 4K, **Flux sin reescalar**: Ray Tracer, *Radiante Flux*; Upscaler, *Native*. Con DLSS en *Quality* da un 25 % más (116 FPS
-en vez de 93, con dos), y falta mirarlo en la tele; *Ray Reconstruction*, apagado. PT se ve algo mejor en luces y reflejos, pero va a la mitad.
+Para la tele a 4K, **Flux con DLSS en Quality**: Ray Tracer, *Radiante Flux*; Upscaler, *DLSS*, modo *Quality*; **Ray Reconstruction, apagado**, que a 4K cuesta más de
+lo que ahorra. Una instalación nueva lo trae encendido.
+
+*Native* no suaviza los bordes, y las hojas lejanas parpadean con el viento. PT se ve algo mejor en luces y reflejos, pero va a la mitad, y su autor lo ha retirado.
+
+## Qué trae la 1.4.0-couch.2
+
+- [x] **Lo nuevo de Radiante,** 32 cambios: la luz de ventanas y cuevas, el HDR sin reiniciar, y Flux como modo principal.
+- [x] **Menos manchas al girar en habitaciones oscuras.** Venían con esos cambios. Lo recién visto mezcla la luz con zonas más lejanas durante sus primeros 32 fotogramas.
+- [x] **La lluvia, la nieve y el relieve no cuestan nada cuando no hay.** Quita 0,28 ms por fotograma a 4K, medido paso a paso. En los FPS no se distingue del azar.
+
+| Dos jugadores a 4K | Arena | Separados | Hojas que saltan |
+| --- | --- | --- | --- |
+| Flux, *Native* | 87 a 93 FPS | 105 a 108 | 100 a 270 de cada 10.000 |
+| **Flux, DLSS en Quality** | **114 FPS** | **127** | **1 a 11** |
+
+| Pared oscura, justo después de girar | Manchas | Luz de la ventana en el techo |
+| --- | --- | --- |
+| couch.1 | 2,5 a 2,6 % | 29 a 30 |
+| Con lo nuevo de Radiante, sin el arreglo | 3,4 % | 38 a 39 |
+| **couch.2** | **2,6 a 2,8 %** | **37** |
+
+Comprobado con las partidas automáticas: `endurance` con cuatro, 9 de 9; lluvia, y cambio de ajustes con dos dentro. Las 41 combinaciones de shaders compilan en Flux y en PT, y los
+10 paquetes de ejemplo también. **No se han repetido** las demás partidas de la tabla de abajo, que son de la couch.1.
 
 ## Qué se ha medido
 
-RTX 5080, con el PC libre. El original, donde se pudo medir.
+Con la 1.4.0-couch.1. RTX 5080, con el PC libre. El original, donde se pudo medir.
 
 | Dos jugadores | Original | Ahora |
 | --- | --- | --- |
@@ -85,7 +107,6 @@ usa una opción de sincronización (`SHADER_BINDING_TABLE_READ`) sin pedir la ex
 
 ## Qué falta
 
-- [ ] **Traer los 32 cambios nuevos de Radiante** (29 y 30 de diciembre). Chocan cuatro archivos. Es lo primero de la [próxima versión](PLAN-OPTIMIZAR.md).
 - [ ] **Jugar una tarde de verdad**, con los mandos y en la tele. Todo lo anterior lo ha jugado una máquina.
 - [ ] **Al entrar o salir alguien** hay un parón de 0,1 a 0,3 segundos: se rehace la imagen de todos, porque cambia el tamaño de cada parte.
 - [ ] **HDR con la pantalla dividida** no da las luces más fuertes. Con uno solo, sí.
