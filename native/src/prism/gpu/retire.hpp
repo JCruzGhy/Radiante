@@ -23,6 +23,11 @@ void later(std::function<void()> destroy);
 // Returns the moment it opened, for drain.
 uint64_t openSlot(uint32_t slot);
 
+// Called about once a second while no frame is recorded (ray tracing off, a menu), after checking that the GPU is done with
+// the last ones: no slot opens then, and what other calls retire would pile up without end. Destroys what was waiting at
+// the call before this one, so that everything still waits a second.
+void idle();
+
 // Runs everything still waiting that was retired before the slot opened at `moment` did. Only once the device is idle
 // (rebuilds that wait for it, shutdown). A frame that is recorded and not submitted yet, as another view's is while the
 // next one is drawn, may use all that was retired since its slot opened.

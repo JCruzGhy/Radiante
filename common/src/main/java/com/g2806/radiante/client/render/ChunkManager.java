@@ -176,8 +176,8 @@ public final class ChunkManager {
                 try {
                     runnable.run();
                 } finally {
-                    // Its memory is not Java's. Each grid has threads of its own, and a grid is replaced on every trip
-                    // to another dimension and every time somebody joins.
+                    // Its writers hold native memory, some megabytes a thread. A new set of threads comes with every
+                    // resource reload, dimension and world, and what the old ones held was never given back.
                     SCRATCH.get().close();
                     SCRATCH.remove();
                 }
@@ -1158,14 +1158,15 @@ public final class ChunkManager {
         }
 
         void close() {
-            for (EnumMap<ChunkSectionLayer, PBRVertexWriter> each : List.of(this.writers, this.unlitWriters, this.glowWriters)) {
-                each.values().forEach(PBRVertexWriter::close);
-                each.clear();
+            for (var kind : List.of(this.writers, this.unlitWriters, this.glowWriters)) {
+                kind.values().forEach(PBRVertexWriter::close);
+                kind.clear();
             }
             if (this.pointLightWriter != null) {
                 this.pointLightWriter.close();
                 this.pointLightWriter = null;
             }
+            this.current = null;
         }
 
         PBRVertexWriter pointLightWriter(int atlasId) {

@@ -20,6 +20,8 @@ struct State {
     std::vector<std::vector<Retired>> slots;
     // Retired before the first slot opened, or after a reconfiguration: run on the next drain.
     std::vector<Retired> orphans;
+    // What the last idle() found waiting.
+    std::vector<Retired> idled;
     uint32_t open = 0;
     uint64_t moment = 0;
     bool configured = false;
@@ -82,10 +84,24 @@ uint64_t openSlot(uint32_t slot) {
         if (!s.configured) return moment;
         s.open = slot % static_cast<uint32_t>(s.slots.size());
         ready.swap(s.slots[s.open]);
+        // Frames are recorded again: what idle() left waits for them like anything else.
+        take(s.idled, UINT64_MAX, s.slots[s.open]);
     }
     // Destroyed outside the lock: a destructor may retire more objects.
     runAll(ready);
     return moment;
+}
+
+void idle() {
+    std::vector<Retired> ready;
+    {
+        State &s = state();
+        std::lock_guard<std::mutex> lock(s.mutex);
+        ready.swap(s.idled);
+        take(s.orphans, UINT64_MAX, s.idled);
+        for (auto &slot : s.slots) take(slot, UINT64_MAX, s.idled);
+    }
+    runAll(ready);
 }
 
 void drain(uint64_t moment) {
@@ -95,6 +111,7 @@ void drain(uint64_t moment) {
             State &s = state();
             std::lock_guard<std::mutex> lock(s.mutex);
             take(s.orphans, moment, ready);
+            take(s.idled, moment, ready);
             for (auto &slot : s.slots) take(slot, moment, ready);
         }
         if (ready.empty()) return;

@@ -233,28 +233,6 @@ final class SettingsLayout {
     static final Component COMPARE_ICON = Component.literal("");
     static final int COMPARE_ICON_W = 22;
 
-    interface RestartInfo {
-        boolean needsRestart(OptionInstance<?> option);
-
-        boolean pending(OptionInstance<?> option);
-    }
-
-    RestartInfo restart = new RestartInfo() {
-        @Override
-        public boolean needsRestart(OptionInstance<?> option) {
-            return false;
-        }
-
-        @Override
-        public boolean pending(OptionInstance<?> option) {
-            return false;
-        }
-    };
-
-    void restartInfo(RestartInfo info) {
-        this.restart = info;
-    }
-
     interface Availability {
         Component blocked(String optionKey);
 
@@ -824,11 +802,28 @@ final class SettingsLayout {
         if (isCheckbox(option)) {
             return valueRight() - 10;
         }
+        if (picksFromList(option)) {
+            return valueRight() - this.pickWidths.computeIfAbsent(option, this::pickWidth);
+        }
         int text = this.font.width(valueText(option));
         if (option.values() instanceof OptionInstance.IntRange) {
             return valueRight() - Math.max(trackWidth(), text);
         }
-        return valueRight() - text - (picksFromList(option) ? arrow() * 2 : 0);
+        return valueRight() - text;
+    }
+
+    private final java.util.Map<OptionInstance<?>, Integer> pickWidths = new java.util.IdentityHashMap<>();
+
+    /**
+     * The width of a value picked from a list, its arrows included: that of the longest there is, and a slider's at the
+     * least, so that the arrows stay where they are while one of them is clicked through the list.
+     */
+    private int pickWidth(OptionInstance<?> option) {
+        int widest = this.font.width(valueText(option));
+        for (Object value : ((OptionInstance.Enum<?>) option.values()).valueListSupplier().getDefaultList()) {
+            widest = Math.max(widest, this.font.width(valueText(option, value)));
+        }
+        return Math.max(trackWidth(), widest + arrow() * 2);
     }
 
     private boolean onPrevious(OptionInstance<?> option, double mouseX) {

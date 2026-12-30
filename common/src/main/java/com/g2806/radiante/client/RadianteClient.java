@@ -88,6 +88,11 @@ public final class RadianteClient {
             return;
         }
         logNativeErrors();
+        if (RadianteRenderer.isActive() && ++ticksSinceIdle >= 20) {
+            ticksSinceIdle = 0;
+            RendererProxy.idle();
+        }
+        com.g2806.radiante.client.render.CameraRoll.tick(minecraft);
         com.g2806.radiante.client.gui.ShaderPackTrial.tick(minecraft);
 
         // The warning has to wait for a screen to exist, so it goes up on the first menu after startup.
@@ -322,7 +327,7 @@ public final class RadianteClient {
         } else if (AndroidSupport.isAndroid()) {
             // Neither DLSS nor XeSS exists there.
             copyFile(ANDROID_FOLDER + "/libprismrt.so", radianceDir.resolve("libprismrt.so"));
-            System.load(radianceDir.resolve("libprismrt.so").toAbsolutePath().toString());
+            System.load(AndroidSupport.loadable(radianceDir.resolve("libprismrt.so")).toString());
         } else {
             // Linux: no XeSS or Streamline (both Windows only); the renderer and DLSS come from their own folder.
             copyFile(LINUX_FOLDER + "/libprismrt.so", radianceDir.resolve("libprismrt.so"));
@@ -369,6 +374,7 @@ public final class RadianteClient {
             ? "message.radiante.ray_tracing_on" : "message.radiante.ray_tracing_off");
     }
 
+    private static int ticksSinceIdle;
     private static String lastNativeError;
     private static int lastNativeErrorRepeats;
 
