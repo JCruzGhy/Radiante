@@ -12,7 +12,7 @@ En la carpeta de Radiante, con Git Bash:
 ```bash
 export JAVA_HOME="$(ls -d ~/.jdks/jdk-25* | head -1)"
 ./gradlew.bat :common:compileJava       # solo si ha cambiado un método `native` de Java: rehace native/include
-cmd //c 'native\build-portable.bat'     # deja el motor en common/src/main/resources/radiante-native
+cmd //c 'native\build-portable.bat'     # deja el motor en common/src/main/resources/radiante-native. Con `test` detrás, pasa sus pruebas
 ./gradlew.bat :fabric:build             # el jar, en fabric/build/libs
 ```
 
@@ -58,6 +58,19 @@ El motor sin cambios, compilado aquí, contra el publicado: el mismo ruido, con 
 | PT con DLSS, un jugador | 96 | 90 |
 | PT con DLSS, dos jugadores | 41 | 40 |
 
-Con un jugador salen entre un 2 y un 6 % menos, en una sola partida de cada uno. Hay que repetirlo para saber si es del compilador o del azar.
+Con un jugador salían entre un 2 y un 6 % menos, en una sola partida de cada uno. Repetido después, con el motor de aquí y solo las vistas añadidas, un jugador dio 203: la diferencia era del azar.
+
+## El verificador de Vulkan
+
+El SDK trae uno que avisa de lo que se le pide mal a la gráfica, aunque en esta no se note. El juego va lento con él. Antes de lanzar una partida:
+
+```bash
+export VK_LAYER_PATH='C:\rtb\VulkanSDK\Bin' VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation VK_LAYER_SETTINGS_PATH='C:\rtb\validation'
+```
+
+Lo que encuentre queda en `C:\rtb\validation\log.txt`. En esa carpeta está también su configuración, que calla un aviso de Minecraft al presentar dos veces el mismo
+fotograma: sin eso, el juego se cierra al crear un mundo.
+
+## Qué no lleva
 
 Lo único que no lleva es el paquete de shaders ya compilados que añade el autor al publicar. Sin él, la primera vez que se abre el juego tarda más.

@@ -214,8 +214,8 @@ RadianteViews.close(view);                 // se ha ido
 - Llámala en el hilo de render, y nunca mientras se dibuja una vista.
 - Elige la vista del jugador para todo lo que se haga en su nombre, no solo para dibujar: los bloques que cambian también van a
   la vista elegida.
-- De momento cada vista tiene sus nubes, entidades de bloque, piezas de criaturas, lluvia, ondas y huellas. El historial de la
-  imagen y el terreno siguen siendo uno para todas.
+- Cada vista tiene su imagen, su historial y su terreno, así que su cámara puede estar en cualquier sitio, también en otra dimensión.
+- `RadianteViews.isSplit()` dice si hay alguna además de la principal. Mientras la haya, el modo foto y los fotogramas generados están apagados.
 
 ## Estabilidad
 

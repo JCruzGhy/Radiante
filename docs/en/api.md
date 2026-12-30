@@ -205,8 +205,8 @@ RadianteViews.close(view);                 // they left
 
 - Call it on the render thread, and never while a view is being drawn.
 - Select the player's view for everything done in their name, not only to draw: block changes go to the selected view too.
-- For now each view has its own clouds, block entities, mob parts, rain, ripples and footprints. The picture's history and the
-  terrain are still one for all.
+- Each view has a picture, a history and a terrain of its own, so its camera can be anywhere, also in another dimension.
+- `RadianteViews.isSplit()` says whether there is more than the main one. Photo Mode and generated frames are off while there is.
 
 ## Stability
 
