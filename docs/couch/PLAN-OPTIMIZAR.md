@@ -1,6 +1,6 @@
 # Próximas versiones: más rendimiento sin perder nada
 
-30 de diciembre de 2026. **Hecha la versión 2.** Lo medido se dice que está medido; las ganancias de cada paso son estimaciones hasta que se prueben.
+30 de diciembre de 2026. **Hechas las versiones 2 y 3.** Los tiempos de la primera tabla son de antes de ellas. Lo medido se dice que está medido; las ganancias de cada paso son estimaciones hasta que se prueben.
 
 **Meta:** dos jugadores a 4K con Flux por encima de 120 FPS (8,3 ms por fotograma) también en lo más cargado, con la imagen de ahora.
 
@@ -11,7 +11,7 @@ RTX 5080, 4K, dos jugadores en la arena, Flux sin reescalar: 93 FPS, **10,8 ms**
 | Parte | ms de cada fotograma |
 | --- | --- |
 | Dibujar las dos vistas | 9,4 |
-| Copiar la profundidad para lo que Minecraft dibuja encima (`mc_depth`) | 0,6 |
+| Copiar la profundidad para lo que Minecraft dibuja encima (`mc_depth`) | 0,6. **Ahora 0,05** |
 | Lo demás: menús, juntar las vistas, enseñar la imagen | 0,8 |
 
 Cada vista cuesta 4,7 ms, repartidos en unos cuarenta pasos pequeños. Ninguno destaca, así que no hay un arreglo único: hay que quitar trabajo de muchos.
@@ -19,9 +19,9 @@ Cada vista cuesta 4,7 ms, repartidos en unos cuarenta pasos pequeños. Ninguno d
 | Grupo, en una vista | ms | Qué se puede hacer |
 | --- | --- | --- |
 | Lo que se ve de frente (`camera`) | 0,5 | Poco: es el rayo principal |
-| Lo que se ve a través de agua y cristal, y los reflejos | 0,9 | Hacerlo solo donde hay agua, cristal o brillo. **Versión 3** |
+| Lo que se ve a través de agua y cristal, y los reflejos | 0,9 | Hacerlo solo donde hay agua, cristal o brillo. **Versión 5** |
 | Lámparas y luz rebotada | 0,8 | Poco sin cambiar la imagen |
-| Material, movimiento, montaje final y color | 1,1 | Leer menos memoria por píxel. **Versión 3** |
+| Material, movimiento, montaje final y color | 1,1 | Leer menos memoria por píxel. **Versión 5** |
 | Lluvia, nieve, agua y relieve, sin nada que hacer | 0,2 | No hacerlos. **Versión 2** |
 
 La última fila sale de una medida con un jugador a 4K: cinco pasos que en seco no pintan nada suman 0,38 ms.
@@ -50,9 +50,24 @@ Con Flux nunca se había medido. Dos jugadores a 4K, el mismo día y en el mismo
 
 Lo nuevo de Radiante cuesta un 5 % de FPS con *Native* (88 en vez de 93): hace más con la luz.
 
-## Versión 3 · `couch.3` · Cada zona, solo lo suyo
+## Versión 3 · `couch.3` · Hecha
 
-- [ ] **La profundidad para Minecraft** (`mc_depth`), 0,57 ms a 4K. Solo hace falta si se dibuja algo encima del mundo: ver cuándo, y si se puede hacer más barata.
+- [x] **La profundidad para Minecraft** (`mc_depth`), de 0,57 a 0,05 ms a 4K: se dibuja directamente en su textura.
+- [x] **Medir entre 120 criaturas con DLSS.** 94 FPS con la gráfica al 82 %. **Ahí manda el procesador,** así que la versión 4 pasa delante.
+
+## Versión 4 · `couch.4` · El procesador
+
+**Es la siguiente.** Entre 120 criaturas, con DLSS, la gráfica se queda al 82 %: tardaría unos 8,7 ms y el fotograma tarda 10,7. Quitando de 1,2 a 2 ms al procesador, de 94 a
+unos 106 a 115 FPS. A partir de ahí vuelve a mandar la gráfica.
+
+- [ ] **Criaturas.** Recogerlas cuesta 1,6 ms por jugador entre 120. Estando juntos, los dos recogen las mismas: preparar una vez lo que no depende de la cámara.
+- [ ] **Terreno mientras carga.** La lista de secciones, unas 5.000, se rehace entera cada vez que cambia una: 0,5 ms por jugador. Cambiar solo la que toca.
+- [ ] **El parón al entrar o salir alguien,** de 0,1 a 0,3 segundos. Ver qué parte se puede preparar antes de cambiar el tamaño.
+
+Son archivos de Java y de C++ que el autor también toca: cambios pequeños.
+
+## Versión 5 · `couch.5` · Cada zona, solo lo suyo
+
 - [ ] **Partir la pantalla en cuadros de 8×8** y apuntar cuáles tienen agua, cristal, brillo o cielo. Los pasos de cada cosa se lanzan solo en esos cuadros, y la
   gráfica decide cuántos (`vkCmdDispatchIndirect`).
 - [ ] **Leer menos memoria por píxel.** Flux guarda 96 bytes de estado por píxel (`flux_state`), y casi todos los pasos lo leen. Probar primero a juntar
@@ -63,17 +78,7 @@ Ganancia esperada: 0,6 a 0,9 ms con lo primero, de un 6 a un 8 %; menos si la vi
 **Es el paso con más riesgo al actualizar:** el autor cambia estos shaders a menudo. Lo nuevo irá en archivos propios, y conviene ofrecérselo a él antes que
 mantenerlo aquí. Los pasos son pequeños a propósito, por los móviles: lo que se junte tiene que seguir pasando `check_shaders.py --ray-query`.
 
-## Versión 4 · `couch.4` · El procesador
-
-A 4K hoy manda la gráfica. Cuanto más se la alivie, y con DLSS sobre todo, más pesará esto.
-
-- [ ] **Criaturas.** Recogerlas cuesta 1,6 ms por jugador entre 120. Estando juntos, los dos recogen las mismas: preparar una vez lo que no depende de la cámara.
-- [ ] **Terreno mientras carga.** La lista de secciones, unas 5.000, se rehace entera cada vez que cambia una: 0,5 ms por jugador. Cambiar solo la que toca.
-- [ ] **El parón al entrar o salir alguien,** de 0,1 a 0,3 segundos. Ver qué parte se puede preparar antes de cambiar el tamaño.
-
-Se nota en los tirones y a 1440p más que en la media a 4K. Son archivos de Java y de C++ que el autor también toca: cambios pequeños.
-
-## Versión 5 · `couch.5` · PT, solo si lo queréis usar
+## Versión 6 · `couch.6` · PT, solo si lo queréis usar
 
 El autor lo ha retirado, así que lo que se haga aquí habrá que mantenerlo.
 
@@ -105,4 +110,4 @@ Con dos va a 45 FPS a 4K con DLSS. El autor midió su reparto en [performance-au
 
 ## Orden
 
-3 y 4; la 5, solo si hace falta. Con DLSS ya van entre 114 y 127 FPS, así que conviene empezar por `mc_depth` y por la 4, que quita tirones.
+4 y luego 5; la 6, solo si hace falta. La 4 sube los FPS donde más bajan, que es entre criaturas.

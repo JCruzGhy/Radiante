@@ -228,7 +228,8 @@ class RayTracingModule : public WorldModule, public SharedObject<RayTracingModul
 
     void render(RayTracingModuleContext &context);
     void logRayQueryFrames();
-    const std::vector<ExpressionEvaluator::Variable> &updateExpressionVariables();
+    // `sky` is the frame's, or null while the module is built: asking for it then would open a frame.
+    const std::vector<ExpressionEvaluator::Variable> &updateExpressionVariables(const gpu::Data::SkyUBO *sky);
     void bindScene(RayTracingModuleContext &context);
     ExecutionVariables frameVariables() const;
     void uploadExecution(const std::shared_ptr<gpu::DeviceLocalBuffer> &buffer,

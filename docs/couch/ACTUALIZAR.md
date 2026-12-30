@@ -87,7 +87,9 @@ De lo que salga: si depende de dónde está la cámara o de lo que se dibujó an
 | `execution_script.cpp`, `runtime_resources.cpp`, `shader_pack.*` | Preguntan primero a las fórmulas ya compiladas | Se puede quitar entero sin romper nada: solo es velocidad |
 | `render_framework.cpp`, `idle()` | Mira las vistas de todos antes de borrar | Que recorra `Renderer::frameworks()` |
 | `tools/flux_frame.py`, `ray_tracing_frames.cpp`, `ray_tracing_internal.hpp` | Los pasos de Flux que no tienen nada que hacer se saltan | `configs.json` no se une a mano: se acepta lo suyo y se ejecuta `flux_frame.py` |
+| `mc_depth.*`, `overlay/mc_depth.frag` | **Rehecho**: una pasada en vez de tres. El shader era `.comp` | Quedarse con lo nuestro, y pasar a mano lo que él cambie en la fórmula |
 | `flux/smooth.comp` | Lo recién visto mezcla más lejos | Se puede quitar sin romper nada: vuelven las manchas |
+| `settings.gradle` | Aquí solo se compila Fabric. GitHub compila los tres | Se acepta lo suyo y se vuelve a poner el `if` |
 | `native/CMakeLists.txt`, `tools/CMakeLists.txt` | Compilar con Ninja, y la prueba nueva | |
 
 `native/include` lo genera Gradle: si choca, se compila Java y se guarda lo que salga.
@@ -100,6 +102,7 @@ Estos arreglos sirven también con un solo jugador. Si los aceptara, serían cos
 - las nubes en baldosas (`f40f37c4`): quita un tirón de 30 ms cada 12 bloques,
 - las manchas al girar en habitaciones oscuras (`flux/smooth.comp`),
 - los pasos de Flux sin nada que hacer (`flux_frame.py`),
+- la profundidad en una pasada (`mc_depth.*`): un 7 % más de FPS a 4K con DLSS,
 - compilar con Ninja (`0014a923`).
 
 Y un fallo suyo que ha salido al pasar el verificador de Vulkan: `gpu/sbt.cpp` usa `VK_ACCESS_2_SHADER_BINDING_TABLE_READ_BIT_KHR` sin pedir

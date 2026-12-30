@@ -3,11 +3,11 @@
 #include "prism/render/render_framework.hpp"
 #include "prism/render/renderer.hpp"
 
-#include <array>
+#include <stdexcept>
 
 namespace {
 
-// The push constants of mc_depth.comp.
+// The push constants of mc_depth.frag.
 struct DepthConstants {
     float zScale;
     float zOffset;
@@ -20,88 +20,139 @@ struct DepthConstants {
 };
 static_assert(sizeof(DepthConstants) == 32);
 
+constexpr VkFormat kDepthFormat = VK_FORMAT_D32_SFLOAT;
+constexpr VkPipelineStageFlags2 kDepthTests =
+    VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT;
+constexpr VkAccessFlags2 kDepthAccess =
+    VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
+
 std::shared_ptr<gpu::DescriptorTable> makeTable(const std::shared_ptr<gpu::Device> &device) {
-    const auto storageImage = [](uint32_t binding) {
-        return VkDescriptorSetLayoutBinding{
-            .binding = binding,
-            .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,
-            .descriptorCount = 1,
-            .stageFlags = VK_SHADER_STAGE_COMPUTE_BIT,
-        };
-    };
     return gpu::DescriptorTableBuilder{}
         .beginDescriptorLayoutSet()
         .beginDescriptorLayoutSetBinding()
-        .defineDescriptorLayoutSetBinding(storageImage(0)) // the first hit depth
-        .defineDescriptorLayoutSetBinding(storageImage(1)) // the converted depth
+        .defineDescriptorLayoutSetBinding({
+            .binding = 0, // the first hit depth
+            .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,
+            .descriptorCount = 1,
+            .stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT,
+        })
         .endDescriptorLayoutSetBinding()
         .endDescriptorLayoutSet()
         .definePushConstant({
-            .stageFlags = VK_SHADER_STAGE_COMPUTE_BIT,
+            .stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT,
             .offset = 0,
             .size = sizeof(DepthConstants),
         })
         .build(device);
 }
 
-VkImageMemoryBarrier2 toGeneral(gpu::Image &image, VkAccessFlags2 shaderAccess) {
-    VkImageMemoryBarrier2 barrier{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2};
-    barrier.srcStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
-    barrier.srcAccessMask = VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT;
-    barrier.dstStageMask = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
-    barrier.dstAccessMask = shaderAccess;
-    barrier.oldLayout = image.state().layout;
-    barrier.newLayout = VK_IMAGE_LAYOUT_GENERAL;
-    barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-    barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-    barrier.image = image.vkImage();
-    barrier.subresourceRange = gpu::wholeColorSubresourceRange;
-    return barrier;
+// Every pixel is written, so what the texture held is not loaded. Minecraft keeps its textures in the GENERAL layout all
+// their life.
+std::shared_ptr<gpu::RenderPass> makeRenderPass(const std::shared_ptr<gpu::Device> &device) {
+    return gpu::RenderPassBuilder{}
+        .beginAttachmentDescription()
+        .defineAttachmentDescription({
+            .format = kDepthFormat,
+            .samples = VK_SAMPLE_COUNT_1_BIT,
+            .loadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE,
+            .storeOp = VK_ATTACHMENT_STORE_OP_STORE,
+            .stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE,
+            .stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE,
+            .initialLayout = VK_IMAGE_LAYOUT_GENERAL,
+            .finalLayout = VK_IMAGE_LAYOUT_GENERAL,
+        })
+        .endAttachmentDescription()
+        .beginAttachmentReference()
+        .defineAttachmentReference({.attachment = 0, .layout = VK_IMAGE_LAYOUT_GENERAL})
+        .endAttachmentReference()
+        .beginSubpassDescription()
+        .defineSubpassDescription({
+            .pipelineBindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS,
+            .depthStencilAttachmentIndex = 0,
+        })
+        .endSubpassDescription()
+        .build(device);
+}
+
+// For this frame only: the texture is Minecraft's, which replaces it when the window changes size, and the next one may
+// come with the same handle. Both go when the frame has ended.
+std::shared_ptr<gpu::Framebuffer> makeFramebuffer(const std::shared_ptr<gpu::Device> &device,
+                                                  const std::shared_ptr<gpu::RenderPass> &renderPass,
+                                                  VkImage image,
+                                                  uint32_t width,
+                                                  uint32_t height) {
+    VkImageViewCreateInfo viewInfo{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
+    viewInfo.image = image;
+    viewInfo.viewType = VK_IMAGE_VIEW_TYPE_2D;
+    viewInfo.format = kDepthFormat;
+    viewInfo.subresourceRange = {VK_IMAGE_ASPECT_DEPTH_BIT, 0, 1, 0, 1};
+    VkImageView view = VK_NULL_HANDLE;
+    if (vkCreateImageView(device->vkDevice(), &viewInfo, nullptr, &view) != VK_SUCCESS) {
+        throw std::runtime_error("no view of Minecraft's depth texture");
+    }
+    gpu::retire::later([device, view] { vkDestroyImageView(device->vkDevice(), view, nullptr); });
+
+    VkFramebufferCreateInfo info{VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO};
+    info.renderPass = renderPass->vkRenderPass();
+    info.attachmentCount = 1;
+    info.pAttachments = &view;
+    info.width = width;
+    info.height = height;
+    info.layers = 1;
+    VkFramebuffer framebuffer = VK_NULL_HANDLE;
+    if (vkCreateFramebuffer(device->vkDevice(), &info, nullptr, &framebuffer) != VK_SUCCESS) {
+        throw std::runtime_error("no framebuffer for Minecraft's depth texture");
+    }
+    return gpu::Framebuffer::create(device, framebuffer);
 }
 
 } // namespace
 
 void McDepthWriter::reset() {
     sizes_.clear();
-    pipeline_ = nullptr;
+    tables_.clear();
+    renderPass_ = nullptr;
 }
 
-McDepthWriter::SizedResources &
-McDepthWriter::resourcesFor(Framework &framework, uint32_t width, uint32_t height, uint32_t frameCount) {
-    for (SizedResources &resources : sizes_) {
-        if (resources.width == width && resources.height == height && resources.tables.size() == frameCount) {
-            return resources;
-        }
+const std::shared_ptr<gpu::GraphicsPipeline> &
+McDepthWriter::pipelineFor(Framework &framework, uint32_t width, uint32_t height) {
+    for (const SizedPipeline &size : sizes_) {
+        if (size.width == width && size.height == height) return size.pipeline;
     }
     // The oldest size makes room; frames in flight keep what they use until they end (it retires).
     if (sizes_.size() >= MAX_SIZES) sizes_.erase(sizes_.begin());
 
-    SizedResources &resources = sizes_.emplace_back();
-    resources.width = width;
-    resources.height = height;
-    gpu::ImageDesc desc;
-    desc.width = width;
-    desc.height = height;
-    desc.format = VK_FORMAT_R32_SFLOAT;
-    desc.usage = VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
-    resources.depth = gpu::DeviceLocalImage::create(framework.device(), framework.vma(), desc);
-    resources.transfer =
-        gpu::DeviceLocalBuffer::create(framework.vma(), framework.device(), false,
-                                       static_cast<size_t>(width) * height * sizeof(float),
-                                       VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
-    resources.tables.reserve(frameCount);
-    for (uint32_t i = 0; i < frameCount; i++) resources.tables.push_back(makeTable(framework.device()));
-
-    if (pipeline_ == nullptr) {
-        // Every size's tables have the same layout as these.
-        auto shader = gpu::Shader::create(framework.device(),
-                                          (Renderer::folderPath / "shaders/world/overlay/mc_depth_comp.spv").string());
-        pipeline_ = gpu::ComputePipelineBuilder{}
-                        .defineShader(shader)
-                        .definePipelineLayout(resources.tables[0])
+    const auto shader = [&](const char *spirv) {
+        return gpu::Shader::create(framework.device(), (Renderer::folderPath / "shaders" / spirv).string());
+    };
+    auto pipeline = gpu::GraphicsPipelineBuilder{}
+                        .defineRenderPass(renderPass_, 0)
+                        .beginShaderStage()
+                        .defineShaderStage(shader("full_screen_vert.spv"), VK_SHADER_STAGE_VERTEX_BIT)
+                        .defineShaderStage(shader("world/overlay/mc_depth_frag.spv"), VK_SHADER_STAGE_FRAGMENT_BIT)
+                        .endShaderStage()
+                        .defineVertexInputState<void>()
+                        .defineViewportScissorState({
+                            .viewport =
+                                {
+                                    .x = 0.0f,
+                                    .y = 0.0f,
+                                    .width = static_cast<float>(width),
+                                    .height = static_cast<float>(height),
+                                    .minDepth = 0.0f,
+                                    .maxDepth = 1.0f,
+                                },
+                            .scissor = {.offset = {0, 0}, .extent = {width, height}},
+                        })
+                        // Without the test nothing is written either.
+                        .defineDepthStencilState({
+                            .depthTestEnable = VK_TRUE,
+                            .depthWriteEnable = VK_TRUE,
+                            .depthCompareOp = VK_COMPARE_OP_ALWAYS,
+                        })
+                        .definePipelineLayout(tables_[0])
                         .build(framework.device());
-    }
-    return resources;
+    return sizes_.emplace_back(SizedPipeline{width, height, std::move(pipeline)}).pipeline;
 }
 
 void McDepthWriter::write(const std::shared_ptr<Framework> &framework,
@@ -111,31 +162,45 @@ void McDepthWriter::write(const std::shared_ptr<Framework> &framework,
                           uint32_t width,
                           uint32_t height,
                           uint32_t frameIndex) {
-    // Only the depth format Minecraft's main target uses: another would need copy rules of its own.
-    if (target.image == VK_NULL_HANDLE || target.format != VK_FORMAT_D32_SFLOAT || linearDepth == nullptr) return;
+    // Only the depth format Minecraft's main target uses.
+    if (target.image == VK_NULL_HANDLE || target.format != kDepthFormat || linearDepth == nullptr) return;
     const uint32_t frameCount = framework->swapchain()->imageCount();
     if (frameIndex >= frameCount) return;
-    SizedResources &resources = resourcesFor(*framework, width, height, frameCount);
-    gpu::DeviceLocalImage &depth = *resources.depth;
-    const std::shared_ptr<gpu::DescriptorTable> &table = resources.tables[frameIndex];
+    const std::shared_ptr<gpu::Device> &device = framework->device();
+    if (renderPass_ == nullptr) renderPass_ = makeRenderPass(device);
+    while (tables_.size() < frameCount) tables_.push_back(makeTable(device));
+    const std::shared_ptr<gpu::GraphicsPipeline> &pipeline = pipelineFor(*framework, width, height);
+    const std::shared_ptr<gpu::DescriptorTable> &table = tables_[frameIndex];
+    const auto framebuffer = makeFramebuffer(device, renderPass_, target.image, width, height);
     const VkCommandBuffer commands = commandBuffer->vkCommandBuffer();
 
-    const std::array<VkImageMemoryBarrier2, 2> barriers = {
-        toGeneral(*linearDepth, VK_ACCESS_2_SHADER_READ_BIT),
-        toGeneral(depth, VK_ACCESS_2_SHADER_WRITE_BIT),
-    };
+    // After whatever wrote the hit depth, and whatever Minecraft did to its texture before.
+    VkImageMemoryBarrier2 hits{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2};
+    hits.srcStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
+    hits.srcAccessMask = VK_ACCESS_2_MEMORY_WRITE_BIT;
+    hits.dstStageMask = VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT;
+    hits.dstAccessMask = VK_ACCESS_2_SHADER_READ_BIT;
+    hits.oldLayout = linearDepth->imageLayout();
+    hits.newLayout = VK_IMAGE_LAYOUT_GENERAL;
+    hits.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    hits.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    hits.image = linearDepth->vkImage();
+    hits.subresourceRange = gpu::wholeColorSubresourceRange;
+    VkMemoryBarrier2 texture{VK_STRUCTURE_TYPE_MEMORY_BARRIER_2};
+    texture.srcStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
+    texture.srcAccessMask = VK_ACCESS_2_MEMORY_WRITE_BIT;
+    texture.dstStageMask = kDepthTests;
+    texture.dstAccessMask = kDepthAccess;
     VkDependencyInfo dependency{VK_STRUCTURE_TYPE_DEPENDENCY_INFO};
-    dependency.dependencyFlags = VK_DEPENDENCY_BY_REGION_BIT;
-    dependency.imageMemoryBarrierCount = static_cast<uint32_t>(barriers.size());
-    dependency.pImageMemoryBarriers = barriers.data();
+    dependency.memoryBarrierCount = 1;
+    dependency.pMemoryBarriers = &texture;
+    dependency.imageMemoryBarrierCount = 1;
+    dependency.pImageMemoryBarriers = &hits;
     vkCmdPipelineBarrier2(commands, &dependency);
-    // Both are used outside the layout tracking from here on (the copies below): their next tracked use waits on
-    // everything before it.
+    // Read outside the layout tracking: its next tracked use waits on everything before it.
     linearDepth->imageLayout() = VK_IMAGE_LAYOUT_GENERAL;
-    depth.imageLayout() = VK_IMAGE_LAYOUT_GENERAL;
 
     table->bindImage(linearDepth, VK_IMAGE_LAYOUT_GENERAL, 0, 0);
-    table->bindImage(resources.depth, VK_IMAGE_LAYOUT_GENERAL, 0, 1);
     const DepthConstants constants{
         .zScale = target.projection[0],
         .zOffset = target.projection[1],
@@ -146,33 +211,20 @@ void McDepthWriter::write(const std::shared_ptr<Framework> &framework,
         .targetWidth = width,
         .targetHeight = height,
     };
-    commandBuffer->bindDescriptorTable(table, VK_PIPELINE_BIND_POINT_COMPUTE)->bindComputePipeline(pipeline_);
-    vkCmdPushConstants(commands, table->vkPipelineLayout(), VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(constants),
+    commandBuffer->beginRenderPass({
+        .renderPass = renderPass_,
+        .framebuffer = framebuffer,
+        .renderAreaExtent = {width, height},
+    });
+    commandBuffer->bindDescriptorTable(table, VK_PIPELINE_BIND_POINT_GRAPHICS)->bindGraphicsPipeline(pipeline);
+    vkCmdPushConstants(commands, table->vkPipelineLayout(), VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(constants),
                        &constants);
-    vkCmdDispatch(commands, (width + 15) / 16, (height + 15) / 16, 1);
-
-    commandBuffer->memoryBarrier(VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_WRITE_BIT,
-                                 VK_PIPELINE_STAGE_2_TRANSFER_BIT,
-                                 VK_ACCESS_2_TRANSFER_READ_BIT | VK_ACCESS_2_TRANSFER_WRITE_BIT);
-    VkBufferImageCopy region{};
-    region.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
-    region.imageExtent = {width, height, 1};
-    vkCmdCopyImageToBuffer(commands, depth.vkImage(), VK_IMAGE_LAYOUT_GENERAL, resources.transfer->vkBuffer(), 1,
-                           &region);
-
-    commandBuffer->memoryBarrier(VK_PIPELINE_STAGE_2_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT,
-                                 VK_PIPELINE_STAGE_2_TRANSFER_BIT,
-                                 VK_ACCESS_2_TRANSFER_READ_BIT | VK_ACCESS_2_TRANSFER_WRITE_BIT);
-    // Minecraft keeps its textures in the GENERAL layout all their life.
-    region.imageSubresource.aspectMask = VK_IMAGE_ASPECT_DEPTH_BIT;
-    vkCmdCopyBufferToImage(commands, resources.transfer->vkBuffer(), target.image, VK_IMAGE_LAYOUT_GENERAL, 1,
-                           &region);
+    commandBuffer->draw(3, 1);
+    commandBuffer->endRenderPass();
 
     // Ready for Minecraft's depth tests, and for whatever samples or copies its depth texture.
     commandBuffer->memoryBarrier(
-        VK_PIPELINE_STAGE_2_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT,
-        VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT |
-            VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_2_TRANSFER_BIT,
-        VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT |
-            VK_ACCESS_2_SHADER_READ_BIT | VK_ACCESS_2_TRANSFER_READ_BIT | VK_ACCESS_2_TRANSFER_WRITE_BIT);
+        kDepthTests, VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT,
+        kDepthTests | VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_2_TRANSFER_BIT,
+        kDepthAccess | VK_ACCESS_2_SHADER_READ_BIT | VK_ACCESS_2_TRANSFER_READ_BIT | VK_ACCESS_2_TRANSFER_WRITE_BIT);
 }
