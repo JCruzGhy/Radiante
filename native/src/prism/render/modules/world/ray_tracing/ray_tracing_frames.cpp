@@ -17,11 +17,12 @@ void RayTracingModule::render(RayTracingModuleContext &context) {
     const auto &table = context.rayTracingDescriptorTable;
 
     // The pack's buffers may be sized by the scene (CHUNK_NUM), so they are looked at every frame.
-    shaderPack_->setRuntimeResourceExpressionVariables(updateExpressionVariables());
+    auto buffers = Renderer::instance().buffers();
+    shaderPack_->setRuntimeResourceExpressionVariables(
+        updateExpressionVariables(static_cast<const gpu::Data::SkyUBO *>(buffers->skyUniformBuffer()->mappedPtr())));
     shaderPack_->refreshRuntimeBuffers();
     shaderPack_->bindRuntimeResources(table, kRuntimeResourceSet, frame.index);
 
-    auto buffers = Renderer::instance().buffers();
     table->bindBuffer(buffers->worldUniformBuffer(), kUniformSet, 0);
     table->bindBuffer(buffers->lastWorldUniformBuffer(), kUniformSet, 1);
     table->bindBuffer(buffers->skyUniformBuffer(), kUniformSet, 2);
@@ -88,7 +89,8 @@ void RayTracingModule::logRayQueryFrames() {
     rayQueryLogged_ = now;
 }
 
-const std::vector<ExpressionEvaluator::Variable> &RayTracingModule::updateExpressionVariables() {
+const std::vector<ExpressionEvaluator::Variable> &
+RayTracingModule::updateExpressionVariables(const gpu::Data::SkyUBO *sky) {
     constexpr std::array<const char *, 9> kNames = {
         "RENDER_WIDTH", "RENDER_HEIGHT", "FLUX_FALLS",   "FLUX_WEATHER_LIES",          "CHUNK_SIZE_X",
         "CHUNK_SIZE_Y", "CHUNK_SIZE_Z",  "CHUNK_BOTTOM_SECTION_COORD", "CHUNK_NUM",
@@ -102,9 +104,7 @@ const std::vector<ExpressionEvaluator::Variable> &RayTracingModule::updateExpres
         values[1] = static_cast<double>(radiance->height());
     }
     // Whether fall.comp and weather.comp have anything to do, as they ask themselves (fluxWeatherLies): a pack may lay wet
-    // or snow on the ground in dry weather too. While the module is built there is no sky yet.
-    const auto skyBuffer = Renderer::instance().buffers()->skyUniformBuffer();
-    const auto *sky = skyBuffer != nullptr ? static_cast<const gpu::Data::SkyUBO *>(skyBuffer->mappedPtr()) : nullptr;
+    // or snow on the ground in dry weather too.
     const bool falls = sky == nullptr || sky->rainGradient > 0.01f;
     values[2] = falls;
     values[3] = falls || sky->rainWetness.x > 1e-4f || !isBuiltInShaderPack(settings_.shaderPackPath);

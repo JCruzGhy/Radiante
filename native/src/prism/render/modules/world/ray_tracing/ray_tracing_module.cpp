@@ -327,7 +327,7 @@ void RayTracingModule::initRuntimeResources() {
         gpu::Shader::create(framework->device(), (Renderer::folderPath / "shaders/full_screen_vert.spv").string());
 
     // The pack's textures are sized relative to the radiance output; its buffers may also depend on the scene.
-    const auto &expressionVariables = updateExpressionVariables();
+    const auto &expressionVariables = updateExpressionVariables(nullptr);
     const std::shared_ptr<gpu::DeviceLocalImage> radiance = targets_.empty() ? nullptr : targets_[0][0];
     if (radiance != nullptr) {
         shaderPack_->setRuntimeResourceExpressionVariables(expressionVariables);
