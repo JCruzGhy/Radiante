@@ -123,3 +123,6 @@ usa una opción de sincronización (`SHADER_BINDING_TABLE_READ`) sin pedir la ex
 - **Cambios pequeños y en pocos archivos.** Radiante se mueve mucho: 128 cambios entre el 1 y el 28 de diciembre. Cuanto menos se toque, más fácil es
   traer sus versiones nuevas.
 - **Un motor por jugador, no uno que dibuje dos cámaras a la vez.** Así los shaders y los módulos de Radiante no cambian.
+- **Forge y NeoForge no se compilan aquí, pero no se borran.** Su código son 43 KB. Compilarlos eran 9 segundos y 1,3 GB de disco. GitHub los sigue comprobando.
+- **Android y Linux tampoco se borran.** En Windows no se compilan ni gastan nada al jugar. Borrarlos obligaría a resolver a mano cada cambio de su autor: en los 32 del 30 de diciembre,
+  16 archivos más, y puede que otros 8. Además, Flux nació para los móviles y comparten el código.

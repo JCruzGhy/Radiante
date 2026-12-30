@@ -19,6 +19,8 @@ cmd //c 'native\build-portable.bat'                 # deja el motor en common/sr
 Con `--no-daemon`, Gradle no deja un proceso esperando tres horas. Sus bibliotecas van a `~/.gradle`, y Java está en `~/.jdks`: es lo único fuera de `C:\rtb` y de
 esta carpeta.
 
+Solo se compila Fabric. Para probar también NeoForge y Forge: `CI=1 ./gradlew.bat --no-daemon build`. La primera vez descarga unos 800 MB.
+
 Lo mismo hace falta al cambiar de rama: el motor compilado no está en git.
 
 `build-portable.bat` hace lo mismo que el `build-windows.bat` de Radiante, con Ninja en lugar de Visual Studio. Otra carpeta: `RADIANTE_TOOLS`.

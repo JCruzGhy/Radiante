@@ -88,6 +88,7 @@ De lo que salga: si depende de dónde está la cámara o de lo que se dibujó an
 | `render_framework.cpp`, `idle()` | Mira las vistas de todos antes de borrar | Que recorra `Renderer::frameworks()` |
 | `tools/flux_frame.py`, `ray_tracing_frames.cpp`, `ray_tracing_internal.hpp` | Los pasos de Flux que no tienen nada que hacer se saltan | `configs.json` no se une a mano: se acepta lo suyo y se ejecuta `flux_frame.py` |
 | `flux/smooth.comp` | Lo recién visto mezcla más lejos | Se puede quitar sin romper nada: vuelven las manchas |
+| `settings.gradle` | Aquí solo se compila Fabric. GitHub compila los tres | Se acepta lo suyo y se vuelve a poner el `if` |
 | `native/CMakeLists.txt`, `tools/CMakeLists.txt` | Compilar con Ninja, y la prueba nueva | |
 
 `native/include` lo genera Gradle: si choca, se compila Java y se guarda lo que salga.

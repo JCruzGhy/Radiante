@@ -22,4 +22,8 @@ rootProject.name = 'radiante'
 // common: everything that is plain Minecraft. Each loader module compiles those sources together with its own
 // entrypoint and a RadiantePlatform implementation.
 // mc/26.4: Fabric, NeoForge and Forge.
-include 'common', 'fabric', 'neoforge', 'forge'
+include 'common', 'fabric'
+// Couchcraft is only for Fabric: the other two are built on GitHub, or here with CI set.
+if (System.getenv('CI') != null) {
+	include 'neoforge', 'forge'
+}
