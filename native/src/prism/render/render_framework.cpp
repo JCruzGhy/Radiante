@@ -440,12 +440,14 @@ void Framework::recordAfterWorld(FrameworkContext &context,
     }
 
     context.fuseInto(fuseTarget(target, width, height, format), upscaled);
+    GpuProfiler::detail(context.fuseCommandBuffer->vkCommandBuffer(), "fuse");
 
     // For what Minecraft draws over the traced picture afterwards: the traced depth, in its depth texture.
     if (overlayDepth_.image != VK_NULL_HANDLE && worldPipeline != nullptr && depthSlot >= 0) {
         mcDepth_.write(shared_from_this(), context.fuseCommandBuffer,
                        worldPipeline->sharedImage(context.frameIndex, static_cast<uint32_t>(depthSlot)), overlayDepth_,
                        width, height, context.frameIndex);
+        GpuProfiler::detail(context.fuseCommandBuffer->vkCommandBuffer(), "mc_depth");
     }
     HdrOutput::instance().noteWorldFrame(split ? nullptr : worldContext, upscaled);
 }

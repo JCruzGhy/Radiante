@@ -89,6 +89,11 @@ inline std::filesystem::path builtInShaderPackPath() {
     return Renderer::folderPath / "shaders/world/ray_tracing/radiante-pt.zip";
 }
 
+// As Java names it (Pipeline.BUILT_IN_SHADER_PACK_PATH), or left out.
+inline bool isBuiltInShaderPack(std::string_view path) {
+    return path.empty() || path.ends_with("shaders/world/ray_tracing/radiante-pt.zip");
+}
+
 // ---- Outputs
 
 constexpr std::array<std::string_view, RayTracingModule::outputImageNum> kTargets = {

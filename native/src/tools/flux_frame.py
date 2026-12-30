@@ -108,6 +108,15 @@ def G(name,storage,sampled=None):
     d={'name':name,'type':'intermediate','shared':True,'dimension':'3d','format':'R16G16B16A16_SFLOAT','width':'floor((RENDER_WIDTH + 11) / 12)','height':'floor((RENDER_HEIGHT + 11) / 12)','depth':32,'storage_binding':storage}
     if sampled: d.update({'sampled_binding':sampled,'filter':'linear','address_mode':'clamp_to_edge'})
     return d
+def when(condition,then,otherwise=()):
+    return {'if_else':{'condition':condition,'then':list(then),'else':list(otherwise)}}
+# Passes that find nothing to do in the whole picture are left out of it: each still went over every pixel to see that.
+# FLUX_FALLS and FLUX_WEATHER_LIES come from the renderer (RayTracingModule::updateExpressionVariables). When the rain ends,
+# flux_fall runs a few times more, as the layer it clears is one for each frame under way.
+falling=[when('FLUX_FALLS != 0',[{'assign':{'FLUX_FALL_CLEARS':8}}]),
+         when('FLUX_FALL_CLEARS > 0',[{'pass':'flux_fall'},{'assign':{'FLUX_FALL_CLEARS':'FLUX_FALL_CLEARS - 1'}}])]
+carving=[when('VPT_ENABLE_PARALLAX != 0',[when('VPT_PBR_SAMPLING_MODE == 0',[{'pass':'flux_carve'}],[{'pass':'flux_carve_smooth'}])])]
+lying=[when('FLUX_WEATHER_LIES != 0',[{'pass':'flux_snow'},{'pass':'flux_rain'}])]
 frame={
  # One for all the frames under way, as it is drawn a face a frame.
  'textures':[{'name':'sky_cube','type':'intermediate','shared':True,'dimension':'cube','format':'R16G16B16A16_SFLOAT','width':128,'height':128,'sampled_binding':2},
@@ -123,13 +132,14 @@ frame={
             {'name':AS,'type':'intermediate','shared':True,'size':str(16+2*262144*4),'binding':28},
             {'name':WK,'type':'intermediate','shared':True,'size':'FLUX_CACHE_UPDATES * 1024 * 80','binding':29}],
  'passes':passes,
- 'execution':{'global_variables':[{'VPT_TRANS_LUT_READY':False},{'FLUX_SKY_READY':False},{'FLUX_SKY_FACE':0}],'commands':
+ 'execution':{'global_variables':[{'VPT_TRANS_LUT_READY':False},{'FLUX_SKY_READY':False},{'FLUX_SKY_FACE':0},{'FLUX_FALL_CLEARS':8}],'commands':
    [{'if_else':{'condition':'!VPT_TRANS_LUT_READY','then':[{'pass':'trans_lut'},{'assign':{'VPT_TRANS_LUT_READY':True}}],'else':[]}},{'if_else':{'condition':'!FLUX_SKY_READY','then':[{'pass':'sky_cube'},{'assign':{'FLUX_SKY_READY':True}}],
      'else':[{'if_else':{'condition':f'FLUX_SKY_FACE == {n}','then':[{'pass':f'flux_sky_face_{n}'}]}} for n in range(6)]}},
-    {'assign':{'FLUX_SKY_FACE':'(FLUX_SKY_FACE + 1) % 6'}},{'pass':'flux_frame'},{'pass':'flux_ask_begin'},{'pass':'flux_camera'},{'pass':'flux_fall'},
+    {'assign':{'FLUX_SKY_FACE':'(FLUX_SKY_FACE + 1) % 6'}},{'pass':'flux_frame'},{'pass':'flux_ask_begin'},{'pass':'flux_camera'},*falling,
     {'if_else':{'condition':'VPT_CLOUD_MODE == 2','then':[{'pass':'flux_cloud_shade'}],'else':[]}}]
    +[{'pass':n} for turn in range(3) for n in('flux_through','flux_trace_last' if turn==2 else 'flux_trace')]
-   +[{'pass':n} for n in('flux_wet','flux_carve','flux_carve_smooth','flux_snow','flux_rain','flux_surface','flux_motion','flux_sun','flux_mirror','flux_mirrored')]
+   +[{'pass':'flux_wet'},*carving,*lying]
+   +[{'pass':n} for n in('flux_surface','flux_motion','flux_sun','flux_mirror','flux_mirrored')]
    +[{'if_else':{'condition':'FLUX_SHARP_REFLECTIONS != 0','then':[{'pass':'flux_mirror_sun'}],'else':[]}}]
    +[{'if_else':{'condition':'VPT_CLOUD_MODE == 2','then':[{'pass':'flux_cloud_dome'},{'pass':'flux_clouds'}],'else':[]}},{'pass':'flux_over'}]
    +[{'pass':'flux_sky'},{'if_else':{'condition':'FLUX_RAW_LIGHT == 0','then':[{'pass':'flux_sun_settle'}],'else':[{'pass':'flux_guides'}]}},{'pass':'flux_lamps'}]

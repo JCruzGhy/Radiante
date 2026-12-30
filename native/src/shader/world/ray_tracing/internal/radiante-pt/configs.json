@@ -3389,6 +3389,9 @@
                 },
                 {
                     "FLUX_SKY_FACE": 0
+                },
+                {
+                    "FLUX_FALL_CLEARS": 8
                 }
             ],
             "commands": [
@@ -3500,7 +3503,33 @@
                     "pass": "flux_camera"
                 },
                 {
-                    "pass": "flux_fall"
+                    "if_else": {
+                        "condition": "FLUX_FALLS != 0",
+                        "then": [
+                            {
+                                "assign": {
+                                    "FLUX_FALL_CLEARS": 8
+                                }
+                            }
+                        ],
+                        "else": []
+                    }
+                },
+                {
+                    "if_else": {
+                        "condition": "FLUX_FALL_CLEARS > 0",
+                        "then": [
+                            {
+                                "pass": "flux_fall"
+                            },
+                            {
+                                "assign": {
+                                    "FLUX_FALL_CLEARS": "FLUX_FALL_CLEARS - 1"
+                                }
+                            }
+                        ],
+                        "else": []
+                    }
                 },
                 {
                     "if_else": {
@@ -3535,16 +3564,41 @@
                     "pass": "flux_wet"
                 },
                 {
-                    "pass": "flux_carve"
+                    "if_else": {
+                        "condition": "VPT_ENABLE_PARALLAX != 0",
+                        "then": [
+                            {
+                                "if_else": {
+                                    "condition": "VPT_PBR_SAMPLING_MODE == 0",
+                                    "then": [
+                                        {
+                                            "pass": "flux_carve"
+                                        }
+                                    ],
+                                    "else": [
+                                        {
+                                            "pass": "flux_carve_smooth"
+                                        }
+                                    ]
+                                }
+                            }
+                        ],
+                        "else": []
+                    }
                 },
                 {
-                    "pass": "flux_carve_smooth"
-                },
-                {
-                    "pass": "flux_snow"
-                },
-                {
-                    "pass": "flux_rain"
+                    "if_else": {
+                        "condition": "FLUX_WEATHER_LIES != 0",
+                        "then": [
+                            {
+                                "pass": "flux_snow"
+                            },
+                            {
+                                "pass": "flux_rain"
+                            }
+                        ],
+                        "else": []
+                    }
                 },
                 {
                     "pass": "flux_surface"
