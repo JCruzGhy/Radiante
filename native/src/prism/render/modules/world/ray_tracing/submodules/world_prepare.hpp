@@ -91,7 +91,6 @@ class WorldPrepare : public SharedObject<WorldPrepare> {
 
     struct EntityRecord {
         int hashCode;
-        uint32_t order;
         std::shared_ptr<Entity> entity;
         VkTransformMatrixKHR transform;
     };
@@ -106,6 +105,8 @@ class WorldPrepare : public SharedObject<WorldPrepare> {
     // with: an entity found there again gets its buffers and transform of then for its motion vectors.
     void beginEntityFrame();
     const EntityRecord *previousEntity(int hashCode) const;
+    // Where previousPlaces_ has that hash code, or where it would go.
+    size_t previousPlace(int hashCode) const;
     void recordEntity(int hashCode, const std::shared_ptr<Entity> &entity, const VkTransformMatrixKHR &transform);
 
     std::weak_ptr<Framework> framework_;
@@ -119,7 +120,10 @@ class WorldPrepare : public SharedObject<WorldPrepare> {
     size_t lodCoverageStart_ = ~size_t(0);
     size_t lodCoverageEnd_ = ~size_t(0);
 
+    static constexpr uint32_t kNoRecord = ~0u;
     std::vector<EntityRecord> previousEntities_;
+    // A hash table over previousEntities_, a power of two long: putting a thousand in order every frame took longer.
+    std::vector<uint32_t> previousPlaces_;
     std::vector<EntityRecord> currentEntities_;
 
     std::vector<std::shared_ptr<WorldPrepareContext>> contexts_;

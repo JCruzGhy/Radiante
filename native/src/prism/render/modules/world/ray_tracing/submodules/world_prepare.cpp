@@ -16,6 +16,7 @@
 #include <glm/gtc/type_ptr.hpp>
 
 #include <algorithm>
+#include <bit>
 #include <chrono>
 #include <cstdlib>
 #include <cstring>
@@ -83,13 +84,6 @@ VkTransformMatrixKHR entityTransform(const Entity &entity, const glm::dvec3 &cam
         const float tx = static_cast<float>(entity.x - camera.x);
         const float ty = static_cast<float>(entity.y - camera.y);
         const float tz = static_cast<float>(entity.z - camera.z);
-        if (entity.hasLocalTransform) {
-            VkTransformMatrixKHR out = entity.localTransform;
-            out.matrix[0][3] += tx;
-            out.matrix[1][3] += ty;
-            out.matrix[2][3] += tz;
-            return out;
-        }
         return translation(tx, ty, tz);
     }
     if (entity.coordinate == World::Coordinates::CAMERA) {
@@ -102,6 +96,15 @@ VkTransformMatrixKHR entityTransform(const Entity &entity, const glm::dvec3 &cam
     }
     const glm::vec3 shift(ubo->cameraViewMatInv[3]);
     return translation(shift.x, shift.y, shift.z);
+}
+
+// The same for a rigid instance, always in the world: its part's own turn, at its entity's position.
+VkTransformMatrixKHR rigidTransform(const RigidInstance &part, const glm::dvec3 &camera) {
+    VkTransformMatrixKHR out = part.localTransform;
+    out.matrix[0][3] += static_cast<float>(part.x - camera.x);
+    out.matrix[1][3] += static_cast<float>(part.y - camera.y);
+    out.matrix[2][3] += static_cast<float>(part.z - camera.z);
+    return out;
 }
 
 glm::mat4 toMatrix(const VkTransformMatrixKHR &transform) {
@@ -300,31 +303,33 @@ void WorldPrepare::beginEntityFrame() {
     previousEntities_.swap(currentEntities_);
     currentEntities_.clear();
 
-    // Records come in batch order. Of equal hash codes the last one stands, as each replaced the one before.
-    std::sort(previousEntities_.begin(), previousEntities_.end(), [](const EntityRecord &a, const EntityRecord &b) {
-        return a.hashCode != b.hashCode ? a.hashCode < b.hashCode : a.order < b.order;
-    });
-    size_t kept = 0;
+    // At most half full, so a search ends after a step or two.
+    previousPlaces_.assign(std::bit_ceil(previousEntities_.size() * 2 + 1), kNoRecord);
+    // Records come in batch order. Of equal hash codes the last one stands, as each replaces the one before.
     for (size_t i = 0; i < previousEntities_.size(); i++) {
-        if (i + 1 < previousEntities_.size() && previousEntities_[i + 1].hashCode == previousEntities_[i].hashCode) {
-            continue;
-        }
-        if (kept != i) previousEntities_[kept] = std::move(previousEntities_[i]);
-        kept++;
+        previousPlaces_[previousPlace(previousEntities_[i].hashCode)] = static_cast<uint32_t>(i);
     }
-    previousEntities_.erase(previousEntities_.begin() + static_cast<ptrdiff_t>(kept), previousEntities_.end());
+}
+
+size_t WorldPrepare::previousPlace(int hashCode) const {
+    // The hash codes are already well mixed (EntityManager.historyId), but for a few made from names.
+    const size_t mask = previousPlaces_.size() - 1;
+    size_t place = (static_cast<uint32_t>(hashCode) * 0x9E3779B1u >> 7) & mask;
+    while (previousPlaces_[place] != kNoRecord && previousEntities_[previousPlaces_[place]].hashCode != hashCode) {
+        place = (place + 1) & mask;
+    }
+    return place;
 }
 
 const WorldPrepare::EntityRecord *WorldPrepare::previousEntity(int hashCode) const {
-    auto it = std::lower_bound(previousEntities_.begin(), previousEntities_.end(), hashCode,
-                               [](const EntityRecord &record, int code) { return record.hashCode < code; });
-    return it != previousEntities_.end() && it->hashCode == hashCode ? &*it : nullptr;
+    const uint32_t record = previousPlaces_[previousPlace(hashCode)];
+    return record != kNoRecord ? &previousEntities_[record] : nullptr;
 }
 
 void WorldPrepare::recordEntity(int hashCode,
                                 const std::shared_ptr<Entity> &entity,
                                 const VkTransformMatrixKHR &transform) {
-    currentEntities_.push_back({hashCode, static_cast<uint32_t>(currentEntities_.size()), entity, transform});
+    currentEntities_.push_back({hashCode, entity, transform});
 }
 
 // ---- WorldPrepareContext::FrameTable
@@ -420,7 +425,8 @@ void WorldPrepareContext::render() {
     const WorldPrepare::LodWindow lod = prepare->refreshLodCoverage(*chunks, commandBuffer);
     auto entityBatch = entities->entityBatch();
     const size_t chunkInstances = cache.instances.size();
-    const size_t instanceCount = chunkInstances + (entityBatch != nullptr ? entityBatch->entities.size() : 0);
+    const size_t entityInstances = entityBatch != nullptr ? entityBatch->entities.size() + entityBatch->rigid.size() : 0;
+    const size_t instanceCount = chunkInstances + entityInstances;
 
     if (tlasBuilder_ == nullptr) tlasBuilder_ = gpu::TlasBuilder::create(physicalDevice, device, vma);
     tlasBuilder_->clear();
@@ -561,21 +567,10 @@ void WorldPrepareContext::addEntityInstances(WorldPrepare &prepare,
     uint32_t instanceIndex = static_cast<uint32_t>(cache.instances.size());
     uint32_t geometryBase = static_cast<uint32_t>(cache.indexAddresses.size());
     uint32_t sbtOffset = static_cast<uint32_t>(cache.hitGroupNames.size());
-    for (const auto &entity : batch.entities) {
-        if (entity->prebuiltBLAS >= 0) throw std::runtime_error("prebuilt blas not implemented yet!");
-
-        const VkTransformMatrixKHR transform = entityTransform(*entity, cameraPos, ubo);
-        tlasBuilder_->add(transform, instanceIndex, static_cast<uint8_t>(entity->rayTracingFlag), sbtOffset,
+    const auto add = [&](const std::shared_ptr<Entity> &entity, int hashCode, int rayTracingFlag,
+                         const VkTransformMatrixKHR &transform) {
+        tlasBuilder_->add(transform, instanceIndex, static_cast<uint8_t>(rayTracingFlag), sbtOffset,
                           VK_GEOMETRY_INSTANCE_TRIANGLE_FACING_CULL_DISABLE_BIT_KHR, entity->blas->address());
-
-        if ((entity->rayTracingFlag & hand_primary::mask) != 0) {
-            const glm::vec4 bounds = entity->handBoundsValid
-                ? hand_primary::projectPoints(entity->handPositions,
-                    ubo->cameraEffectedViewMat * toMatrix(transform), ubo->cameraProjMat, ubo->handFovScale)
-                : hand_primary::fullScreen();
-            handBounds = {glm::min(glm::vec2(handBounds), glm::vec2(bounds)),
-                          glm::max(glm::vec2(handBounds.z, handBounds.w), glm::vec2(bounds.z, bounds.w))};
-        }
 
         const uint32_t geometryCount = entity->geometryCount;
         const auto *groupNames = entity->geometryGroupNames.get();
@@ -589,10 +584,10 @@ void WorldPrepareContext::addEntityInstances(WorldPrepare &prepare,
             entityPositionAddresses_.push_back((*entity->positionBufferAddresses)[j]);
             entityMaterialAddresses_.push_back((*entity->materialBufferAddresses)[j]);
         }
-        if (entity->hashCode != 0) prepare.recordEntity(entity->hashCode, entity, transform);
+        if (hashCode != 0) prepare.recordEntity(hashCode, entity, transform);
 
         // The motion vectors read last frame's geometry where it kept its size, and last frame's transform.
-        const WorldPrepare::EntityRecord *previous = prepare.previousEntity(entity->hashCode);
+        const WorldPrepare::EntityRecord *previous = prepare.previousEntity(hashCode);
         const Entity *last = previous != nullptr ? previous->entity.get() : nullptr;
         const bool sameGeometries = last != nullptr && last->geometryCount == geometryCount;
         for (uint32_t j = 0; j < geometryCount; j++) {
@@ -607,6 +602,27 @@ void WorldPrepareContext::addEntityInstances(WorldPrepare &prepare,
         geometryBase += geometryCount;
         sbtOffset += geometryCount + 1;
         instanceIndex++;
+    };
+    const auto widenHandBounds = [&](const glm::vec4 &bounds) {
+        handBounds = {glm::min(glm::vec2(handBounds), glm::vec2(bounds)),
+                      glm::max(glm::vec2(handBounds.z, handBounds.w), glm::vec2(bounds.z, bounds.w))};
+    };
+    for (const auto &entity : batch.entities) {
+        if (entity->prebuiltBLAS >= 0) throw std::runtime_error("prebuilt blas not implemented yet!");
+
+        const VkTransformMatrixKHR transform = entityTransform(*entity, cameraPos, ubo);
+        add(entity, entity->hashCode, entity->rayTracingFlag, transform);
+        if ((entity->rayTracingFlag & hand_primary::mask) != 0) {
+            widenHandBounds(entity->handBoundsValid
+                ? hand_primary::projectPoints(entity->handPositions,
+                    ubo->cameraEffectedViewMat * toMatrix(transform), ubo->cameraProjMat, ubo->handFovScale)
+                : hand_primary::fullScreen());
+        }
+    }
+    for (const RigidInstance &part : batch.rigid) {
+        add(part.shape, part.hashCode, part.rayTracingFlag, rigidTransform(part, cameraPos));
+        // Where its corners are on the screen is not worked out.
+        if ((part.rayTracingFlag & hand_primary::mask) != 0) widenHandBounds(hand_primary::fullScreen());
     }
     static const bool profileHandBounds = std::getenv("RADIANTE_HAND_BOUNDS_PROFILE") != nullptr;
     if (profileHandBounds && ubo->frameCounter % 300 == 0) {

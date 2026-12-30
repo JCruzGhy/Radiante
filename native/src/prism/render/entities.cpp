@@ -196,8 +196,6 @@ std::shared_ptr<Entity> makeEntity(const EntityInput &input, World::Coordinates 
     entity->rayTracingFlag = input.rayTracingFlag;
     entity->prebuiltBLAS = prebuiltBLAS;
     entity->coordinate = coordinate;
-    entity->hasLocalTransform = input.hasLocalTransform;
-    entity->localTransform = input.localTransform;
 
     auto lists = std::make_shared<EntityLists>();
     const auto geometries = static_cast<size_t>(input.geometryCount);
@@ -218,31 +216,8 @@ std::shared_ptr<Entity> makeEntity(const EntityInput &input, World::Coordinates 
     return entity;
 }
 
-std::shared_ptr<Entity> cloneRigidInstance(const Entity &prototype, const EntityInput &input) {
-    auto clone = Entity::create();
-    clone->hashCode = input.hashCode;
-    clone->x = input.x;
-    clone->y = input.y;
-    clone->z = input.z;
-    clone->rayTracingFlag = input.rayTracingFlag;
-    clone->prebuiltBLAS = -1;
-    clone->coordinate = prototype.coordinate;
-    clone->hasLocalTransform = input.hasLocalTransform;
-    clone->localTransform = input.localTransform;
-    clone->blas = prototype.blas;
-    clone->indexBufferAddresses = prototype.indexBufferAddresses;
-    clone->positionBufferAddresses = prototype.positionBufferAddresses;
-    clone->materialBufferAddresses = prototype.materialBufferAddresses;
-    clone->indexBuffer = prototype.indexBuffer;
-    clone->positionBuffer = prototype.positionBuffer;
-    clone->materialBuffer = prototype.materialBuffer;
-    clone->geometryCount = prototype.geometryCount;
-    clone->geometryGroupNames = prototype.geometryGroupNames;
-    clone->geometryContentNames = prototype.geometryContentNames;
-    clone->vertexCounts = prototype.vertexCounts;
-    clone->indexCounts = prototype.indexCounts;
-    clone->lightInfos = prototype.lightInfos;
-    return clone;
+RigidInstance rigidInstance(const std::shared_ptr<Entity> &shape, const EntityInput &input) {
+    return {shape, input.hashCode, input.rayTracingFlag, input.x, input.y, input.z, input.localTransform};
 }
 
 glm::vec3 transformPoint3x4(const VkTransformMatrixKHR &m, const glm::vec3 &p) {
@@ -409,6 +384,7 @@ struct Entities::State {
     PackedGeometry packed;
     std::vector<PendingEntity> pending;
     std::vector<std::shared_ptr<Entity>> reused;
+    std::vector<RigidInstance> rigid;
     std::vector<StaticBuild> newStaticBuilds;
 
     // What build() made of it.
@@ -541,6 +517,7 @@ void Entities::resetFrame() {
     s.entityBatch = nullptr;
     s.blasBatch = nullptr;
     s.reused.clear();
+    s.rigid.clear();
     s.newStaticBuilds.clear();
 
     // staticBlasBatches stays: builds of newly cached entities wait for a frame that actually records them
@@ -575,7 +552,7 @@ void Entities::queueBuild(const EntitiesBuildTask &task) {
             if (auto found = s.rigidCache.find(contentKey);
                 found != s.rigidCache.end() && found->second.prototype != nullptr) {
                 found->second.lastSeenFrame = s.frameCounter;
-                s.reused.push_back(cloneRigidInstance(*found->second.prototype, input));
+                s.rigid.push_back(rigidInstance(found->second.prototype, input));
                 timer.entity(true);
                 continue;
             }
@@ -584,7 +561,7 @@ void Entities::queueBuild(const EntitiesBuildTask &task) {
             if (proto == nullptr) continue;
             if (auto build = s.buildCached(*proto); build.has_value()) {
                 s.rigidCache[contentKey] = {s.frameCounter, proto};
-                s.reused.push_back(cloneRigidInstance(*proto, input));
+                s.rigid.push_back(rigidInstance(proto, input));
                 s.newStaticBuilds.push_back(std::move(*build));
             }
             timer.entity(false);
@@ -715,7 +692,9 @@ void Entities::build() {
     s.newStaticBuilds.clear();
     // Cached entities come after the ones built this frame.
     s.entityBatch->entities.insert(s.entityBatch->entities.end(), s.reused.begin(), s.reused.end());
-    SceneStats::cachedEntities.store(static_cast<uint32_t>(s.reused.size()), std::memory_order_relaxed);
+    s.entityBatch->rigid.swap(s.rigid);
+    SceneStats::cachedEntities.store(static_cast<uint32_t>(s.reused.size() + s.entityBatch->rigid.size()),
+                                     std::memory_order_relaxed);
     buildLightBuffer();
     if (g_queueProfile.enabled) {
         const auto finalizeEnd = std::chrono::steady_clock::now();
@@ -751,22 +730,25 @@ void Entities::buildLightBuffer() {
         if (entity == nullptr || entity->lightInfos == nullptr || entity->coordinate != World::WORLD) continue;
         const glm::dvec3 origin(entity->x, entity->y, entity->z);
         for (const LightInfo &light : *entity->lightInfos) {
-            if (entity->hasLocalTransform) {
-                const LightInfo local = transformLightInfo(light, entity->localTransform, entity->hashCode);
-                const glm::dvec3 center = origin + glm::dvec3((local.p0 + local.p1 + local.p2) / 3.0f);
-                const glm::dvec3 delta = center - cameraPos;
-                const double distance2 = glm::dot(delta, delta);
-                if (distance2 > reach2) continue;
-                const int idx = static_cast<int>(transformed.size());
-                transformed.push_back(local);
-                candidates.push_back({distance2, nullptr, idx, glm::vec3(origin)});
-                continue;
-            }
             const glm::dvec3 center = origin + glm::dvec3((light.p0 + light.p1 + light.p2) / 3.0f);
             const glm::dvec3 delta = center - cameraPos;
             const double distance2 = glm::dot(delta, delta);
             if (distance2 > reach2) continue;
             candidates.push_back({distance2, &light, -1, glm::vec3(origin)});
+        }
+    }
+    for (const RigidInstance &part : s.entityBatch->rigid) {
+        if (part.shape->lightInfos == nullptr || part.shape->coordinate != World::WORLD) continue;
+        const glm::dvec3 origin(part.x, part.y, part.z);
+        for (const LightInfo &light : *part.shape->lightInfos) {
+            const LightInfo local = transformLightInfo(light, part.localTransform, part.hashCode);
+            const glm::dvec3 center = origin + glm::dvec3((local.p0 + local.p1 + local.p2) / 3.0f);
+            const glm::dvec3 delta = center - cameraPos;
+            const double distance2 = glm::dot(delta, delta);
+            if (distance2 > reach2) continue;
+            const int idx = static_cast<int>(transformed.size());
+            transformed.push_back(local);
+            candidates.push_back({distance2, nullptr, idx, glm::vec3(origin)});
         }
     }
     if (candidates.empty()) {

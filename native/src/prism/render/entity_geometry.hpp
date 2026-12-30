@@ -23,8 +23,8 @@ struct EntityInput {
     int prebuiltBLAS;
     size_t firstGeometry;
     int geometryCount;
-    bool hasLocalTransform = false;
-    VkTransformMatrixKHR localTransform{};
+    // Only the parts of models have one of their own; the clouds, shared as they are, stay as they come.
+    VkTransformMatrixKHR localTransform{{{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}}};
 };
 
 EntityInput readEntity(const EntitiesBuildTask &task, int entity, size_t firstGeometry);
