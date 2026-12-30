@@ -74,6 +74,7 @@ Con las partidas automáticas de Couchcraft y el trazado puesto. Con Flux, salvo
 | `together`, `controllers` | Repartos de pantalla, mandos y chat | 19 de 19 y 33 de 33 |
 | `menus` | Inventarios y menús | 24 de 27. Las tres que fallan esperan que ningún mod tenga teclas, y Radiante las tiene |
 | `radiante`, parte `switching` | Con dos dentro: Flux, PT, sin trazado y otra vez con él | Bien |
+| `mods`, parte `horizon` | Distant Horizons, con los jugadores a 40.000 bloques | Cada uno tiene su paisaje lejano, a 200 FPS a 1440p |
 
 También se ha jugado con el **verificador de Vulkan** (viene con el SDK): Flux con dos jugadores, sin ningún error. Cambiando de Flux a PT sale uno que ya traía Radiante:
 usa una opción de sincronización (`SHADER_BINDING_TABLE_READ`) sin pedir la extensión que la define. En NVIDIA no se nota.
@@ -87,7 +88,7 @@ usa una opción de sincronización (`SHADER_BINDING_TABLE_READ`) sin pedir la ex
 - [ ] **Entre muchas criaturas a 1440p** manda el procesador (100 FPS con 120). Recoger las criaturas cuesta 1,6 ms por jugador. A 4K manda la gráfica.
 - [ ] **Mientras carga el terreno**, preparar la escena cuesta 0,5 ms más por jugador: la lista de secciones se rehace entera cada vez que cambia una.
 - [ ] **El terreno se guarda dos veces** aunque los jugadores estén juntos. Con 16 GB sobra: con dos a 4K son unos 6.
-- [ ] **Sin probar:** Distant Horizons con dos jugadores, AMD e Intel, NeoForge y Forge, y la realidad virtual, que comparte parte de este código.
+- [ ] **Sin probar:** AMD e Intel, NeoForge y Forge, y la realidad virtual, que comparte parte de este código.
 
 
 ## Decisiones

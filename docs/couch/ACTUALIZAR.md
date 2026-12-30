@@ -65,7 +65,7 @@ De lo que salga: si depende de dónde está la cámara o de lo que se dibujó an
 | --- | --- |
 | `ChunkManager` | Los hilos que construyen eligen su jugador al empezar y **liberan su memoria al acabar**. Las construcciones pendientes se cuentan por rejilla. `markAllDirty` y `shutdownAll` son para todos |
 | `CloudGeometry` | **Rehecho entero**: las nubes van en baldosas que se construyen una vez. `EntityWeather` y `EntityUpload` cambian por esto. **Si choca:** mirar qué ha cambiado él y pasarlo a mano |
-| `LodTerrain`, `DistantHorizonsCompat` | El terreno lejano, uno por jugador. **Sin probar con Distant Horizons** |
+| `LodTerrain`, `DistantHorizonsCompat` | El terreno lejano, uno por jugador. |
 | `RendererProxy` | Tres órdenes nuevas al motor: `openView`, `selectView` y `closeView` |
 | `PipelineCompile` | El hilo que construye el motor lo hace para el jugador que lo pidió. El aviso de que está listo solo sale si ha tardado |
 | `FrameGeneration`, `PhotoMode` | Apagados con la pantalla dividida |
