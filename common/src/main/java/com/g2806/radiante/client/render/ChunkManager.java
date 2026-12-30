@@ -173,7 +173,14 @@ public final class ChunkManager {
         executor = Executors.newFixedThreadPool(Math.max(1, Options.chunkBuildingThreads), runnable -> {
             Thread thread = new Thread(() -> {
                 RendererProxy.selectView(this.view);
-                runnable.run();
+                try {
+                    runnable.run();
+                } finally {
+                    // Its memory is not Java's. Each grid has threads of its own, and a grid is replaced on every trip
+                    // to another dimension and every time somebody joins.
+                    SCRATCH.get().close();
+                    SCRATCH.remove();
+                }
             }, "Radiante Section Builder");
             thread.setDaemon(true);
             // Below the render thread, so a burst of loading chunks costs load time rather than frame rate.
@@ -197,6 +204,10 @@ public final class ChunkManager {
             if (executor != null) {
                 executor.shutdownNow();
                 executor = null;
+            }
+            // Of the grid that goes: nobody will apply them.
+            for (SectionUpload upload; (upload = IMPORTANT_UPLOADS.poll()) != null;) {
+                upload.free();
             }
         } finally {
             GRID_LOCK.writeLock().unlock();
@@ -1143,6 +1154,17 @@ public final class ChunkManager {
             }
             if (this.pointLightWriter != null) {
                 this.pointLightWriter.reset();
+            }
+        }
+
+        void close() {
+            for (EnumMap<ChunkSectionLayer, PBRVertexWriter> each : List.of(this.writers, this.unlitWriters, this.glowWriters)) {
+                each.values().forEach(PBRVertexWriter::close);
+                each.clear();
+            }
+            if (this.pointLightWriter != null) {
+                this.pointLightWriter.close();
+                this.pointLightWriter = null;
             }
         }
 
