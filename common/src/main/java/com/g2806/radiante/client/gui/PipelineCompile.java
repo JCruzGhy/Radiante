@@ -228,8 +228,12 @@ public final class PipelineCompile {
         }
         if (run.ownPopup) {
             if (result.isEmpty()) {
-                RebuildToast.done(minecraft, Component.translatable("toast.radiante.warmup.done"),
-                    Component.translatable("toast.radiante.warmup.done.detail"));
+                // A quick build showed nothing while it ran. With a split screen there is one for each player whenever
+                // somebody joins or leaves, and each said the shaders were ready.
+                if (shownProgress >= 0) {
+                    RebuildToast.done(minecraft, Component.translatable("toast.radiante.warmup.done"),
+                        Component.translatable("toast.radiante.warmup.done.detail"));
+                }
             } else {
                 RebuildToast.failed(minecraft, Component.translatable("toast.radiante.warmup.failed"), result);
             }

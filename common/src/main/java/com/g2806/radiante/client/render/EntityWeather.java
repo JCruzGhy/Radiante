@@ -1,6 +1,6 @@
 package com.g2806.radiante.client.render;
 
-import com.g2806.radiante.api.RadianteViews;
+import com.g2806.radiante.client.view.PerView;
 import java.util.ArrayList;
 import java.util.List;
 import net.minecraft.client.Minecraft;
@@ -14,7 +14,7 @@ import static com.g2806.radiante.client.render.EntityManager.*;
 
 /**
  * Rain, snow and Minecraft's own clouds as traced geometry: the weather under a mask camera rays see and shadow rays
- * skip, the clouds as one mesh kept between frames.
+ * skip, the clouds as tiles kept between frames (CloudGeometry).
  *
  * <p>This was part of {@code EntityManager}.
  */
@@ -28,7 +28,8 @@ public final class EntityWeather {
      * texture height covers four blocks. Each column picks its own speed in that range; the middle one is used.
      */
     static final float RAIN_FALL_PER_TICK = 4.0f * 3.5f / 32.0f;
-    static double lastRainTime = Double.NaN;
+    /** The time each view was drawn last, in ticks. */
+    static final PerView<double[]> LAST_RAIN_TIME = new PerView<>(() -> new double[] {Double.NaN});
     static float rainFallPerFrame;
     /** Dev switch for comparing with and without rain motion vectors. */
     public static boolean rainMotion = true;
@@ -36,8 +37,9 @@ public final class EntityWeather {
     /** How far rain fell since the previous frame, for its motion vectors; see WorldUBO.rainFallPerFrame. */
     public static float rainFallPerFrame(LevelRenderState levelRenderState) {
         double now = levelRenderState.gameTime + levelRenderState.worldPartialTicks;
-        double ticks = Double.isNaN(lastRainTime) ? 0.0 : now - lastRainTime;
-        lastRainTime = now;
+        double[] last = LAST_RAIN_TIME.get();
+        double ticks = Double.isNaN(last[0]) ? 0.0 : now - last[0];
+        last[0] = now;
         // A pause or a jump in time is not rain falling.
         rainFallPerFrame = rainMotion && ticks > 0.0 && ticks < 2.0 ? (float) ticks * RAIN_FALL_PER_TICK : 0.0f;
         return rainFallPerFrame;
@@ -129,57 +131,28 @@ public final class EntityWeather {
             copyVertices(writer), "Entity"));
     }
 
-    static int cloudPauseFrames;
-
     /** The render pipeline was just rebuilt; see collectClouds. */
     public static void onPipelineRebuilt() {
         BlockEntityCache.invalidate();
-        cloudPauseFrames = 3;
-        CLOUDS.forEach(clouds -> clouds.shownLastFrame = false);
+        CLOUDS.forEach(CloudGeometry::pause);
     }
 
     /** Vanilla's clouds, when the shader pack's cloud mode asks for them rather than its ray marched ones. */
     static void collectClouds(Minecraft minecraft, LevelRenderState levelRenderState,
         CameraRenderState cameraState) {
-        CloudGeometry clouds = CLOUDS.get();
         String mode = com.g2806.radiante.client.pipeline.PipelineSettings.getCloudMode();
         if (mode == null || !mode.endsWith(".vanilla") || net.minecraft.util.ARGB.alpha(levelRenderState.cloudColor) == 0) {
-            clouds.shownLastFrame = false;
             return;
         }
-        // Clouds that were off for a while come back under a new key: the renderer let go of the old acceleration
-        // structure once nothing used it, and handing it the old key again (clouds off, then back to vanilla) made
-        // it trace a structure that no longer existed - the device was lost.
-        // Nor right after the pipeline was rebuilt: a structure first built in those frames was traced before its
-        // vertices had reached the GPU. A few frames without clouds are not noticed.
-        if (cloudPauseFrames > 0) {
-            cloudPauseFrames--;
-            clouds.shownLastFrame = false;
-            return;
-        }
-        if (!clouds.shownLastFrame) {
-            clouds.invalidate();
-        }
-        clouds.shownLastFrame = true;
         net.minecraft.client.renderer.CloudRenderer renderer =
             ((LevelRendererGizmoAccess) minecraft.levelRenderer).radiante$cloudRenderer();
-        PBRVertexWriter writer = clouds.update(
+        // Each tile's acceleration structure is kept and only moved: building them every frame cost more than everything
+        // else on the render thread.
+        CLOUDS.get().collect(
             ((com.g2806.radiante.mixin.world.CloudRendererAccessor) renderer).radiante$texture(),
             minecraft.options.getCloudStatus(), levelRenderState.cloudColor,
             levelRenderState.cloudHeight + com.g2806.radiante.client.option.Options.cloudHeightOffset,
             minecraft.options.cloudRange().get(), cameraState.pos, levelRenderState.gameTime,
-            levelRenderState.worldPartialTicks);
-        if (writer == null || writer.vertexCount() % 4 != 0) {
-            return;
-        }
-        // The mesh only changes when the camera crosses into another cloud cell; in between it just drifts. So its
-        // acceleration structure is kept and only moved, and its vertices are handed over from the mesh itself
-        // rather than copied: rebuilding it every frame cost more than everything else on the render thread.
-        List<PendingLayer> layers = new ArrayList<>();
-        layers.add(new PendingLayer(NativeGeometry.GEOMETRY_TYPE_WORLD_CLOUD, 0, writer.vertexCount(), 0L, "clouds",
-            writer.address(), "clouds#" + clouds.version()));
-        // The renderer keeps one structure for each id, so every view's clouds have one of their own.
-        PENDING.add(new PendingEntity(CLOUD_ID + RadianteViews.current(), clouds.originX, clouds.originY, clouds.originZ,
-            RAY_TRACING_CLOUD, layers, PREBUILT_BLAS_KEYED));
+            levelRenderState.worldPartialTicks, PENDING);
     }
 }

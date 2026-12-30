@@ -101,6 +101,9 @@ final class EntityUpload {
         if (name.startsWith(RigidPartCache.NAME_PREFIX)) {
             return RigidPartCache.here().nameAddress(name);
         }
+        if (name.startsWith(CloudGeometry.NAME_PREFIX)) {
+            return CloudGeometry.nameAddress(name);
+        }
         if (!name.equals(contentName)) {
             if (contentNameBuffer != null) {
                 MemoryUtil.memFree(contentNameBuffer);
