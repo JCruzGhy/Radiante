@@ -1,5 +1,7 @@
 package com.g2806.radiante.client.compat.distanthorizons;
 
+import com.g2806.radiante.api.RadianteViews;
+import com.g2806.radiante.client.proxy.vulkan.RendererProxy;
 import com.g2806.radiante.client.render.ChunkManager;
 import com.g2806.radiante.client.render.PBRVertexWriter;
 import com.g2806.radiante.client.render.RadianteRenderer;
@@ -112,6 +114,9 @@ final class LodTerrain {
     private static final long GENERATION_REQUEST_INTERVAL_MS = 500L;
     private static final long WISH_LIFETIME_NS = 2_000_000_000L;
 
+    private final int view = RadianteViews.current();
+    private final ChunkManager chunks = ChunkManager.here();
+
     LodTerrain() {
         Thread requests = new Thread(this::generationRequestLoop, "Radiante LOD Generation Requests");
         requests.setDaemon(true);
@@ -164,17 +169,17 @@ final class LodTerrain {
             reset();
             return;
         }
-        if (current != this.level || currentDhLevel != this.dhLevel || ChunkManager.generation() != this.generation) {
+        if (current != this.level || currentDhLevel != this.dhLevel || this.chunks.generation() != this.generation) {
             reset();
             this.level = current;
             this.dhLevel = currentDhLevel;
-            this.generation = ChunkManager.generation();
+            this.generation = this.chunks.generation();
             this.minY = current.getMinY();
             for (int i = 0; i < ChunkManager.EXTRA_SLOTS; i++) {
                 this.freeSlots.add(i);
             }
         }
-        ChunkManager.updateLodCoverage(Math.floorDiv((int) Math.floor(camera.x), 16),
+        this.chunks.updateLodCoverage(Math.floorDiv((int) Math.floor(camera.x), 16),
             Math.floorDiv((int) Math.floor(camera.z), 16));
         if (!refreshLooks(minecraft)) {
             return;
@@ -331,6 +336,31 @@ final class LodTerrain {
                 + "sections without a free slot ({} tiles)", holes, slotsExhausted, this.tiles.size());
         }
         slotsExhausted = 0;
+        if (com.g2806.radiante.client.option.Options.debugLogging && now - this.lastSummary > 5_000_000_000L) {
+            this.lastSummary = now;
+            RadianteRenderer.LOGGER.info("[lod] {}", summary(selection.generates));
+        }
+    }
+
+    private long lastSummary;
+
+    /** Debug: per level of detail, sections drawn / wanted, and what Distant Horizons has: all, part, nothing. */
+    private String summary(boolean generates) {
+        int[][] counts = new int[COARSEST_DETAIL + 1][5];
+        for (Tile tile : this.tiles.values()) {
+            counts[tile.detail][0] += tile.builtOnce ? 1 : 0;
+            counts[tile.detail][1]++;
+        }
+        for (Map.Entry<Long, Availability> entry : this.availability.entrySet()) {
+            counts[Tile.detailOf(entry.getKey())][2 + DhData.COMPLETE - entry.getValue().coverage()]++;
+        }
+        StringBuilder text = new StringBuilder(generates ? "generates;" : "nothing more is generated;");
+        for (int detail = COARSEST_DETAIL; detail >= DhData.BLOCK_SECTION_DETAIL; detail--) {
+            int[] c = counts[detail];
+            text.append(" detail ").append(detail).append(": ").append(c[0]).append('/').append(c[1]).append(" (")
+                .append(c[2]).append(' ').append(c[3]).append(' ').append(c[4]).append(')');
+        }
+        return text.toString();
     }
 
     private int slotsExhausted;
@@ -342,7 +372,7 @@ final class LodTerrain {
                 continue;
             }
             synchronized (tile) {
-                if (tile.submitted && !tile.removed && ChunkManager.isExtraSlotCurrent(this.generation, tile.slot)) {
+                if (tile.submitted && !tile.removed && this.chunks.isExtraSlotCurrent(this.generation, tile.slot)) {
                     tile.builtHide = tile.submittedHide;
                     tile.builtOnce = true;
                     tile.submitted = false;
@@ -363,7 +393,7 @@ final class LodTerrain {
                 double px = dropped.x * size + (i + 0.5) * size / 8;
                 double pz = dropped.z * size + (j + 0.5) * size / 8;
                 if (Math.max(Math.abs(px - camera.x), Math.abs(pz - camera.z)) > distance
-                    || ChunkManager.isColumnBuilt(Math.floorDiv((int) px, 16), Math.floorDiv((int) pz, 16))) {
+                    || this.chunks.isColumnBuilt(Math.floorDiv((int) px, 16), Math.floorDiv((int) pz, 16))) {
                     continue;
                 }
                 boolean drawn = false;
@@ -399,6 +429,7 @@ final class LodTerrain {
         private final int maxLoadedChunkZ;
         private final int marginChunks;
         private final long now;
+        private final boolean generates;
 
         Selection(ClientLevel level, Vec3 camera, int distance, int chunkX, int chunkZ, int loadedRadius,
                   int marginChunks, long now) {
@@ -411,6 +442,10 @@ final class LodTerrain {
             this.maxLoadedChunkZ = chunkZ + loadedRadius;
             this.marginChunks = marginChunks;
             this.now = now;
+            // On a server Distant Horizons says it can, and then asks a server that may not have it: only what has come
+            // back tells.
+            this.generates = DhData.canGenerate(LodTerrain.this.dhLevel)
+                && (Minecraft.getInstance().hasSingleplayerServer() || LodTerrain.this.lastGenerated != 0L);
         }
 
         /** Chooses what draws this section's area; true when all of it is drawn by geometry already built. */
@@ -490,7 +525,9 @@ final class LodTerrain {
             // columns of them long before all (the ones it read from chunks the player passed through); the
             // coarse section standing in meanwhile drew blocks dozens wide right beside the real terrain, with
             // every tree and hill in them as a tower. A gap shows only where Distant Horizons has nothing yet.
-            return known.complete() || detail <= DhData.BLOCK_SECTION_DETAIL + 1;
+            // Where nothing more will be generated (a server without Distant Horizons) no section is ever complete, and
+            // the coarser one has the same gaps: waiting for it, all the far terrain stayed in its coarsest (#87).
+            return known.complete() || detail <= DhData.BLOCK_SECTION_DETAIL + 1 || !this.generates;
         }
 
         private void keepBuiltInside(int detail, int x, int z) {
@@ -573,7 +610,7 @@ final class LodTerrain {
     private void drop(Tile tile) {
         synchronized (tile) {
             tile.removed = true;
-            ChunkManager.clearExtraSlot(this.generation, tile.slot);
+            this.chunks.clearExtraSlot(this.generation, tile.slot);
         }
         this.freeSlots.add(tile.slot);
     }
@@ -591,6 +628,7 @@ final class LodTerrain {
         this.level = null;
         this.dhLevel = null;
         this.generation = -1;
+        this.lastGenerated = 0L;
         this.reach = 0.0f;
         this.lastSelectX = Double.NaN;
         this.lastSpeedX = Double.NaN;
@@ -695,6 +733,7 @@ final class LodTerrain {
     private static final int GENERATION_REQUEST_DETAIL = 9;
 
     private void buildLoop() {
+        RendererProxy.selectView(this.view);
         PBRVertexWriter solid = new PBRVertexWriter(4096);
         PBRVertexWriter water = new PBRVertexWriter(1024);
         while (!this.closed) {
@@ -827,9 +866,9 @@ final class LodTerrain {
                     return;
                 }
                 if (count == 0) {
-                    ChunkManager.clearExtraSlot(job.generation, tile.slot);
+                    this.chunks.clearExtraSlot(job.generation, tile.slot);
                 } else {
-                    ChunkManager.submitExtraGeometry(job.generation, tile.slot,
+                    this.chunks.submitExtraGeometry(job.generation, tile.slot,
                         new BlockPos(originX, this.minY, originZ), types, names, atlas, vertexCounts, vertices);
                 }
                 tile.dataStamp = stamp;
@@ -856,7 +895,7 @@ final class LodTerrain {
     }
 
     /** Marks the columns a section leaves out; see {@link Hide}. */
-    private static boolean[] hiddenColumns(LodSection section, Hide hide, int originX, int originZ) {
+    private boolean[] hiddenColumns(LodSection section, Hide hide, int originX, int originZ) {
         int width = section.width();
         int columnBlocks = section.columnBlocks();
         int half = width / 2;
@@ -896,11 +935,11 @@ final class LodTerrain {
      * Whether the world's own chunks stand in for this range: every chunk of it inside the loaded square built. With
      * any one built, the coarse column was left out beside chunks still coming in, a pit where neither was drawn.
      */
-    private static boolean overlapsBuilt(Hide hide, int minChunkX, int maxChunkX, int minChunkZ, int maxChunkZ) {
+    private boolean overlapsBuilt(Hide hide, int minChunkX, int maxChunkX, int minChunkZ, int maxChunkZ) {
         boolean any = false;
         for (int cx = Math.max(minChunkX, hide.minChunkX()); cx <= Math.min(maxChunkX, hide.maxChunkX()); cx++) {
             for (int cz = Math.max(minChunkZ, hide.minChunkZ()); cz <= Math.min(maxChunkZ, hide.maxChunkZ()); cz++) {
-                if (!ChunkManager.isColumnBuilt(cx, cz)) {
+                if (!this.chunks.isColumnBuilt(cx, cz)) {
                     return false;
                 }
                 any = true;
@@ -954,6 +993,10 @@ final class LodTerrain {
         /** Detail in the top 6 bits, then 29 bits each of x and z; section coordinates stay well inside that. */
         static long key(int detail, int x, int z) {
             return (long) detail << 58 | ((long) x & 0x1FFFFFFFL) << 29 | (long) z & 0x1FFFFFFFL;
+        }
+
+        static int detailOf(long key) {
+            return (int) (key >>> 58);
         }
     }
 }

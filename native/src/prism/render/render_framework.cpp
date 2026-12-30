@@ -24,6 +24,7 @@
 #include <sstream>
 #include <string>
 #include <thread>
+#include <utility>
 
 namespace {
 
@@ -214,6 +215,15 @@ void FrameworkContext::waitForPreviousSubmit() {
     gpu::diagnostics::onResult(result, device->mainVkQueue(), device->secondaryQueue());
     if (result != VK_SUCCESS) frameworkErr() << "vkWaitSemaphores failed: " << result << std::endl;
     submitTimelineValue = 0;
+    handedOut = false;
+}
+
+bool FrameworkContext::awaitsSubmit() {
+    if (!handedOut || submitTimelineValue == 0) return handedOut;
+    uint64_t completed = 0;
+    const VkResult result = vkGetSemaphoreCounterValue(device->vkDevice(), submitTimeline, &completed);
+    handedOut = result == VK_SUCCESS && completed < submitTimelineValue;
+    return handedOut;
 }
 
 void FrameworkContext::fuseInto(std::shared_ptr<gpu::ExternalImage> target,
@@ -265,6 +275,27 @@ void Framework::init(const SharedDeviceHandles &handles) {
     pipeline_ = Pipeline::create(shared_from_this());
 }
 
+void Framework::init(const std::shared_ptr<Framework> &main, uint32_t view) {
+    view_ = view;
+    instance_ = main->instance_;
+    physicalDevice_ = main->physicalDevice_;
+    device_ = main->device_;
+    vma_ = main->vma_;
+    const VkExtent2D extent = main->swapchain_->vkExtent();
+    swapchain_ = gpu::Swapchain::create(extent.width, extent.height);
+    mainCommandPool_ = gpu::CommandPool::create(physicalDevice_, device_);
+    asyncCommandPool_ = gpu::CommandPool::create(physicalDevice_, device_, physicalDevice_->secondaryQueueIndex());
+    frameResourceRetainer_ = FrameResourceRetainer::create();
+
+    createContexts();
+    pipeline_ = Pipeline::create(shared_from_this());
+    pipeline_->buildAs(*main->pipeline_);
+}
+
+uint32_t Framework::slotBase() const {
+    return view_ * gpu::Swapchain::FRAME_SLOTS;
+}
+
 void Framework::createContexts() {
     const uint32_t slots = swapchain_->imageCount();
     uint32_t firstSlot = 0;
@@ -279,6 +310,7 @@ void Framework::createContexts() {
             if (context == handedOut) continue;
             context->submitTimeline = VK_NULL_HANDLE;
             context->submitTimelineValue = 0;
+            context->handedOut = false;
         }
         if (handedOut != nullptr) firstSlot = (handedOut->frameIndex + 1) % slots;
     } else {
@@ -287,7 +319,7 @@ void Framework::createContexts() {
         for (uint32_t i = 0; i < slots; i++) created.push_back(FrameworkContext::create(shared_from_this(), i));
         contexts_ = std::move(created);
     }
-    gpu::retire::configure(slots);
+    gpu::retire::configure(slotBase(), slots);
     currentContext_ = nullptr;
     lastRenderedContext_ = nullptr;
     nextContextIndex_ = firstSlot;
@@ -296,6 +328,7 @@ void Framework::createContexts() {
 void Framework::acquireContext() {
     if (!running_) return;
     std::unique_lock<std::recursive_mutex> lock(recreateMtx_);
+    const prism::view::Scope working(view_);
 
     auto context = contexts_[nextContextIndex_];
     nextContextIndex_ = (nextContextIndex_ + 1) % static_cast<uint32_t>(contexts_.size());
@@ -303,7 +336,7 @@ void Framework::acquireContext() {
     context->waitForPreviousSubmit();
     PhotoMode::instance().flushPendingCapture(false);
     currentContext_ = context;
-    gpu::retire::openSlot(context->frameIndex);
+    context->opened = gpu::retire::openSlot(slotBase() + context->frameIndex);
 
     Renderer &renderer = Renderer::instance();
     // Flush texture uploads queued while no frame was in flight; resetFrame drops the queue.
@@ -324,8 +357,10 @@ std::vector<VkCommandBuffer> Framework::renderFrame(VkImage target,
                                                    uint32_t traceHeight,
                                                    VkFormat format) {
     std::unique_lock<std::recursive_mutex> lock(recreateMtx_);
+    const prism::view::Scope working(view_);
     FrameTimer timer;
     if (!running_) return {};
+    recordedSinceIdle_ = true;
 
     const VkExtent2D extent = swapchain_->vkExtent();
     if (extent.width != traceWidth || extent.height != traceHeight || pipeline_->isRecreationNeeded ||
@@ -357,6 +392,7 @@ std::vector<VkCommandBuffer> Framework::renderFrame(VkImage target,
     }
 
     endRecording(*context);
+    context->handedOut = true;
     lastRenderedContext_ = context;
     currentContext_ = nullptr;
     timer.finish();
@@ -389,8 +425,10 @@ void Framework::recordAfterWorld(FrameworkContext &context,
     // What Minecraft's target receives: frame generation and HDR output compare its final image against it.
     const std::shared_ptr<gpu::DeviceLocalImage> &shown = upscaled != nullptr ? upscaled : output;
 
-    // Frame generation reads the finished world image plus the depth and motion vectors behind it.
-    if (worldPipeline != nullptr && output != nullptr) {
+    // Frame generation reads the finished world image plus the depth and motion vectors behind it. It and HDR output take
+    // the window for one camera's: with several they get nothing, and HDR output shows the picture as it was tone mapped.
+    const bool split = Renderer::instance().isSplit();
+    if (!split && worldPipeline != nullptr && output != nullptr) {
         const int motionSlot = framegen::FrameGeneration::motionVectorSlot();
         if (depthSlot >= 0 && motionSlot >= 0) {
             framegen::NativeFrameGeneration::instance().captureWorldFrame(
@@ -402,14 +440,16 @@ void Framework::recordAfterWorld(FrameworkContext &context,
     }
 
     context.fuseInto(fuseTarget(target, width, height, format), upscaled);
+    GpuProfiler::detail(context.fuseCommandBuffer->vkCommandBuffer(), "fuse");
 
     // For what Minecraft draws over the traced picture afterwards: the traced depth, in its depth texture.
     if (overlayDepth_.image != VK_NULL_HANDLE && worldPipeline != nullptr && depthSlot >= 0) {
         mcDepth_.write(shared_from_this(), context.fuseCommandBuffer,
                        worldPipeline->sharedImage(context.frameIndex, static_cast<uint32_t>(depthSlot)), overlayDepth_,
                        width, height, context.frameIndex);
+        GpuProfiler::detail(context.fuseCommandBuffer->vkCommandBuffer(), "mc_depth");
     }
-    HdrOutput::instance().noteWorldFrame(worldContext, upscaled);
+    HdrOutput::instance().noteWorldFrame(split ? nullptr : worldContext, upscaled);
 }
 
 std::shared_ptr<gpu::ExternalImage> Framework::fuseTarget(VkImage image,
@@ -491,6 +531,7 @@ void Framework::submitPartialFrame() {
 void Framework::recreate() {
     if (!running_) return;
     std::unique_lock<std::recursive_mutex> lock(recreateMtx_);
+    const prism::view::Scope working(view_);
 
     // The progress shown for a rebuild Java asked for ends with this one, whether it succeeds or not.
     struct ProgressEnd {
@@ -514,14 +555,14 @@ void Framework::recreate() {
         // next scene, and tracing them hung the GPU.
         submitPartialFrame();
         waitRenderQueueIdle();
-        framegen::NativeFrameGeneration::instance().reset();
+        if (view_ == prism::view::MAIN) framegen::NativeFrameGeneration::instance().reset();
         mcDepth_.reset();
         outputUpscaler_.reset();
 
         const auto rebuildStart = Clock::now();
         createContexts();
         pipeline_->recreate(shared_from_this());
-        Renderer::instance().textures()->bindAllTextures();
+        Renderer::instance().textures()->bindAllTextures(*pipeline_);
         acquireContext();
         radiante::out() << "[Rebuild] total " << msBetween(rebuildStart, Clock::now()) << " ms" << std::endl;
 
@@ -539,12 +580,44 @@ void Framework::recreate() {
 void Framework::waitDeviceIdle() {
     gpu::diagnostics::onResult(vkDeviceWaitIdle(device_->vkDevice()), device_->mainVkQueue(),
                                device_->secondaryQueue());
-    gpu::retire::drain();
+    destroyRetired();
+}
+
+void Framework::destroyRetired() {
+    uint64_t moment = UINT64_MAX;
+    if (Renderer *renderer = Renderer::try_instance()) {
+        for (const auto &framework : renderer->frameworks()) {
+            for (const auto &context : framework->contexts_) {
+                if (context->awaitsSubmit()) moment = std::min(moment, context->opened);
+            }
+        }
+    }
+    gpu::retire::drain(moment);
 }
 
 void Framework::waitRenderQueueIdle() {
     gpu::diagnostics::onResult(vkQueueWaitIdle(device_->mainVkQueue()), device_->mainVkQueue(),
                                device_->secondaryQueue());
+}
+
+void Framework::idle() {
+    // A build on a worker holds the lock throughout: the next call is as good.
+    std::unique_lock<std::recursive_mutex> lock(recreateMtx_, std::try_to_lock);
+    if (!lock.owns_lock() || !running_) return;
+    if (std::exchange(recordedSinceIdle_, false)) return;
+    // What waits may be of any view.
+    for (const auto &framework : Renderer::instance().frameworks()) {
+        for (const auto &context : framework->contexts_) {
+            if (context->submitTimeline == VK_NULL_HANDLE || context->submitTimelineValue == 0) continue;
+            uint64_t reached = 0;
+            if (vkGetSemaphoreCounterValue(device_->vkDevice(), context->submitTimeline, &reached) != VK_SUCCESS ||
+                reached < context->submitTimelineValue) {
+                return;
+            }
+        }
+    }
+    Renderer::instance().textures()->performQueuedUpload();
+    gpu::retire::idle();
 }
 
 void Framework::close() {
@@ -561,6 +634,16 @@ void Framework::close() {
         GpuProfiler::release();
     }
     watchdog::disarm();
+}
+
+void Framework::closeView() {
+    std::unique_lock<std::recursive_mutex> lock(recreateMtx_);
+    pipeline_->shaderPrewarm().cancelAndJoin();
+    running_ = false;
+    waitDeviceIdle();
+    pipeline_->closeView();
+    mcDepth_.reset();
+    outputUpscaler_.reset();
 }
 
 bool Framework::isRunning() {

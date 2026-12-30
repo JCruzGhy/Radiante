@@ -141,11 +141,11 @@ manifest, Radiante puts Radiante PT under the pack when it loads it:
 
 The exact rules are in the [design, section 5](../dev/shader-packs.md#5-inheritance-and-hook-points).
 
-With [Radiante Flux](settings/quality-and-upscaling.md#the-ray-tracers) (experimental), which is all an Android phone has, the
+With [Radiante Flux](settings/quality-and-upscaling.md#the-ray-tracers) (the default), which is all an Android phone has, the
 world is drawn with other, smaller passes, the `"ray_query"` section of its
 `configs.json`. A pack that extends it gets those too, and its hooks count there as they do in Radiante PT. What a pack
 does to the signals Radiante PT hands NRD (a denoiser of its own) has nothing to act on there. A pack that replaces files only
-Radiante PT reads (under `pt/`, or under `world/` outside `world/phone/`) is drawn by Radiante PT even with Flux chosen, so it
+Radiante PT reads (under `pt/`, or under `world/` outside `world/flux/`) is drawn by Radiante PT even with Flux chosen, so it
 looks as you made it; the Shader Packs screen says so. If yours works in both, say it with `"flux?"` in
 `"requires": {"features": [...]}`. A pack that does not extend Radiante PT needs a `"ray_query"` section
 of its own for it: without one Radiante PT draws the pack, and a phone turns it down.

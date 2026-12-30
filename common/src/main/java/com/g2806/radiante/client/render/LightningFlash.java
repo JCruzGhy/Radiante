@@ -1,5 +1,6 @@
 package com.g2806.radiante.client.render;
 
+import com.g2806.radiante.client.view.PerView;
 import com.g2806.radiante.mixin.world.ClientLevelAccessor;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -20,15 +21,22 @@ public final class LightningFlash {
     /** How fast a flash dies away once the sky stops flashing, in seconds. */
     private static final float FADE_SECONDS = 0.05f;
 
-    private static float strength;
-    private static float bearing;
-    private static long lastTime = System.nanoTime();
+    private float strength;
+    private float bearing;
+    private long lastTime = System.nanoTime();
+
+    private static final PerView<LightningFlash> VIEWS = new PerView<>(LightningFlash::new);
 
     private LightningFlash() {
     }
 
+    /** The selected view's. */
+    static LightningFlash here() {
+        return VIEWS.get();
+    }
+
     /** Sets z (strength 0..1) and w (bearing in radians, from +x towards +z) of the rain uniform. */
-    public static Vector4f apply(Vector4f rain, Minecraft minecraft, Vec3 camera) {
+    public Vector4f apply(Vector4f rain, Minecraft minecraft, Vec3 camera) {
         long now = System.nanoTime();
         float dt = Math.min((now - lastTime) * 1e-9f, 0.1f);
         lastTime = now;

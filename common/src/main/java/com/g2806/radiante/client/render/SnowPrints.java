@@ -1,6 +1,7 @@
 package com.g2806.radiante.client.render;
 
 import com.g2806.radiante.client.option.Options;
+import com.g2806.radiante.client.view.PerView;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.LocalPlayer;
@@ -22,6 +23,9 @@ import net.minecraft.world.phys.Vec3;
  * <p>Up to {@link #MAX} prints are kept; laid out for the sky uniform after the water ripples.
  */
 public final class SnowPrints {
+
+    /** One for each view, as they start over when the level changes. */
+    private static final PerView<SnowPrints> VIEWS = new PerView<>(SnowPrints::new);
 
     /** Mirrors PRISM_SNOW_PRINT_MAX (common/shared.hpp). */
     public static final int MAX = 128;
@@ -46,11 +50,11 @@ public final class SnowPrints {
     private static final double MELT_GROWTH = 0.5;
     private static final double MELT_STILL = 0.3;
     /** The print the held heat source is melting now (-1 none), how long the player has stood still, and where. */
-    private static int meltSlot = -1;
-    private static double meltStill;
-    private static double meltX;
-    private static double meltY;
-    private static double meltZ;
+    private int meltSlot = -1;
+    private double meltStill;
+    private double meltX;
+    private double meltY;
+    private double meltZ;
 
     /** Seconds of snowfall that fill a print back in, and of no snowfall that settle one away. */
     private static final double FILL_SECONDS = 45.0;
@@ -68,29 +72,34 @@ public final class SnowPrints {
     private static final double SNOW_LINGERS = 200.0;
     private static final double RANGE_SQ = 96.0 * 96.0;
 
-    private static final double[] X = new double[MAX];
-    private static final double[] Y = new double[MAX];
-    private static final double[] Z = new double[MAX];
-    private static final float[] YAW = new float[MAX];
-    private static final int[] KIND = new int[MAX];
-    private static final int[] SIZE = new int[MAX];
+    private final double[] X = new double[MAX];
+    private final double[] Y = new double[MAX];
+    private final double[] Z = new double[MAX];
+    private final float[] YAW = new float[MAX];
+    private final int[] KIND = new int[MAX];
+    private final int[] SIZE = new int[MAX];
     /** How far each print has filled back in, melted or dried: 0 fresh, 1 gone. */
-    private static final double[] AGE = new double[MAX];
+    private final double[] AGE = new double[MAX];
     /** Whether snow falls on the print: open to the sky in a biome where it snows. */
-    private static final boolean[] SNOWED_ON = new boolean[MAX];
-    private static int count;
-    private static final float[] PACKED_FLOATS = new float[FLOATS];
+    private final boolean[] SNOWED_ON = new boolean[MAX];
+    private int count;
+    private final float[] PACKED_FLOATS = new float[FLOATS];
     /** Per walker: the steps the snow on the feet lasts for, and whether the step being made still carries some. */
-    private static final java.util.Map<Integer, int[]> SNOW_ON_FEET = new java.util.HashMap<>();
-    private static ClientLevel lastLevel;
-    private static double lastNow = Double.NaN;
-    private static double lastSnowfall = Double.NEGATIVE_INFINITY;
+    private final java.util.Map<Integer, int[]> SNOW_ON_FEET = new java.util.HashMap<>();
+    private ClientLevel lastLevel;
+    private double lastNow = Double.NaN;
+    private double lastSnowfall = Double.NEGATIVE_INFINITY;
 
     private SnowPrints() {
     }
 
+    /** The selected view's. */
+    static SnowPrints here() {
+        return VIEWS.get();
+    }
+
     /** The prints for this frame, relative to the camera, laid out for the sky uniform; after Footsteps.update. */
-    public static float[] update(Minecraft minecraft, Vec3 cameraPos, long gameTime, float partialTick) {
+    public float[] update(Minecraft minecraft, Vec3 cameraPos, long gameTime, float partialTick) {
         java.util.Arrays.fill(PACKED_FLOATS, 0.0f);
         ClientLevel level = minecraft.level;
         if (level != lastLevel) {
@@ -112,7 +121,7 @@ public final class SnowPrints {
         if (snowfall > 0.0f) {
             lastSnowfall = now;
         }
-        for (Footsteps.Footfall fall : Footsteps.footfalls()) {
+        for (Footsteps.Footfall fall : Footsteps.here().footfalls()) {
             int[] snowOnFeet = SNOW_ON_FEET.computeIfAbsent(fall.entityId, id -> new int[2]);
             int kind = printKind(level, snowOnFeet, fall, now);
             if (kind < 0) {
@@ -175,7 +184,7 @@ public final class SnowPrints {
      * footprint does. It was the column under the feet warmed like a block, which put the melted ground back at once
      * and left the columns it had reached bare as squares when the player walked on.
      */
-    private static void heldMelt(Minecraft minecraft, ClientLevel level, double now, double dt) {
+    private void heldMelt(Minecraft minecraft, ClientLevel level, double now, double dt) {
         LocalPlayer player = minecraft.player;
         int heat = 0;
         if (player != null && player.onGround() && !player.isSpectator()) {
@@ -217,7 +226,7 @@ public final class SnowPrints {
     }
 
     /** A slot for a new print: a free one, else the one most nearly gone (filled in, melted or dried). */
-    private static int freeSlot() {
+    private int freeSlot() {
         int slot = -1;
         double oldest = -1.0;
         for (int i = 0; i < count; i++) {
@@ -244,7 +253,7 @@ public final class SnowPrints {
     }
 
     /** What a footfall leaves, or -1 for nothing; spends the snow on the feet a step uses. */
-    private static int printKind(ClientLevel level, int[] snowOnFeet, Footsteps.Footfall fall, double now) {
+    private int printKind(ClientLevel level, int[] snowOnFeet, Footsteps.Footfall fall, double now) {
         BlockPos feet = BlockPos.containing(fall.x, fall.y + 0.05, fall.z);
         BlockPos below = BlockPos.containing(fall.x, fall.y - 0.05, fall.z);
         BlockState at = level.getBlockState(feet);

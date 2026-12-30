@@ -7,27 +7,21 @@
 
 namespace {
 
-std::atomic<uint64_t> g_contentVersion{0};
-std::atomic<uint64_t> g_geometryVersion{0};
-
-// A section that was built anew where one stood.
-struct LightChange {
-    glm::ivec3 section{0};
-    float reach = 0.0f;
-    uint32_t age = 255;
-};
 constexpr uint32_t kChangeForgotten = 255;
 // How far light goes that changed with a section's blocks, and with its lamps.
 constexpr float kBlocksReach = 14.0f;
 constexpr float kLampsReach = 28.0f;
-std::mutex g_lightChangesMutex;
-// The last is kept for the time of day.
-std::array<LightChange, 3> g_lightChanges;
 
-void noteLightChange(const glm::ivec3 &section, bool lamps) {
-    std::scoped_lock lock(g_lightChangesMutex);
-    LightChange *place = &g_lightChanges[0];
-    for (LightChange &change : g_lightChanges) {
+} // namespace
+
+// ---- Chunks
+
+std::atomic<uint64_t> Chunks::devBytes[5] = {};
+
+void Chunks::noteLightChange(const glm::ivec3 &section, bool lamps) {
+    std::scoped_lock lock(lightChangesMutex_);
+    LightChange *place = &lightChanges_[0];
+    for (LightChange &change : lightChanges_) {
         if (change.age < kChangeForgotten && change.section == section) {
             place = &change;
             break;
@@ -36,12 +30,6 @@ void noteLightChange(const glm::ivec3 &section, bool lamps) {
     }
     *place = {section, lamps ? kLampsReach : kBlocksReach, 0};
 }
-
-} // namespace
-
-// ---- Chunks
-
-std::atomic<uint64_t> Chunks::devBytes[5] = {};
 
 void Chunks::PendingSlots::reset(size_t slotCount) {
     slots_.clear();
@@ -67,20 +55,20 @@ void Chunks::PendingSlots::erase(int64_t slot) {
 
 Chunks::Chunks(std::shared_ptr<Framework>) {}
 
-uint64_t Chunks::contentVersion() {
-    return g_contentVersion.load(std::memory_order_acquire);
+uint64_t Chunks::contentVersion() const {
+    return contentVersion_.load(std::memory_order_acquire);
 }
 
 void Chunks::bumpContentVersion() {
-    g_contentVersion.fetch_add(1, std::memory_order_acq_rel);
+    contentVersion_.fetch_add(1, std::memory_order_acq_rel);
 }
 
 std::array<glm::vec4, 4> Chunks::lightChanges(const glm::dvec3 &cameraPos, uint32_t framesSinceTimeSet) {
     std::array<glm::vec4, 4> result;
     result.fill(glm::vec4(0.0f, 0.0f, 0.0f, 255.0f));
-    std::scoped_lock lock(g_lightChangesMutex);
-    for (size_t i = 0; i < g_lightChanges.size(); i++) {
-        LightChange &change = g_lightChanges[i];
+    std::scoped_lock lock(lightChangesMutex_);
+    for (size_t i = 0; i < lightChanges_.size(); i++) {
+        LightChange &change = lightChanges_[i];
         if (change.age >= kChangeForgotten) continue;
         const glm::dvec3 middle = glm::dvec3(change.section) + 8.0 - cameraPos;
         result[i] = glm::vec4(glm::vec3(middle), static_cast<float>(change.age) + 256.0f * change.reach);
@@ -92,12 +80,12 @@ std::array<glm::vec4, 4> Chunks::lightChanges(const glm::dvec3 &cameraPos, uint3
     return result;
 }
 
-uint64_t Chunks::geometryVersion() {
-    return g_geometryVersion.load(std::memory_order_acquire);
+uint64_t Chunks::geometryVersion() const {
+    return geometryVersion_.load(std::memory_order_acquire);
 }
 
 void Chunks::bumpGeometryVersion() {
-    g_geometryVersion.fetch_add(1, std::memory_order_acq_rel);
+    geometryVersion_.fetch_add(1, std::memory_order_acq_rel);
 }
 
 void Chunks::reset(uint32_t numChunks, uint32_t sizeX, uint32_t sizeY, uint32_t sizeZ, int32_t bottomSectionCoord) {

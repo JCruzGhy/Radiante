@@ -1,5 +1,6 @@
 package com.g2806.radiante.client.render;
 
+import com.g2806.radiante.client.view.PerView;
 import com.g2806.radiante.client.option.Options;
 import com.g2806.radiante.compat.VersionCompat;
 import com.google.gson.JsonArray;
@@ -316,7 +317,7 @@ public final class BiomeAmbiance {
 
     static final Map<Holder<Biome>, Haze> DERIVED = new IdentityHashMap<>();
     static final Map<Holder<Biome>, WaterStyle> DERIVED_WATER = new IdentityHashMap<>();
-    static Object derivedFor;
+    Object derivedFor;
 
     // ---- blending
 
@@ -368,36 +369,43 @@ public final class BiomeAmbiance {
 
     // ---- what the shaders are handed
 
-    static final Vector4f waterExtinction = new Vector4f(0.0f);
-    static final Vector4f waterAlbedo = new Vector4f(0.0f);
-    static final Vector4f waterFog = new Vector4f(0.0f);
+    final Vector4f waterExtinction = new Vector4f(0.0f);
+    final Vector4f waterAlbedo = new Vector4f(0.0f);
+    final Vector4f waterFog = new Vector4f(0.0f);
     /** The vanilla water colour of the biomes around the camera, eased with the rest of the water (BiomeWater). */
-    static final Vector3f waterTint = new Vector3f(0.0f);
-    static boolean hasWater;
+    final Vector3f waterTint = new Vector3f(0.0f);
+    boolean hasWater;
     /** The sky light over the water the camera is in, 0 to 1, eased; and what it is this frame. */
-    static float waterSky = 1.0f;
-    static float waterSkyNow = 1.0f;
-    static boolean wasInWater;
+    float waterSky = 1.0f;
+    float waterSkyNow = 1.0f;
+    boolean wasInWater;
 
-    static final Vector4f current = new Vector4f(0.0f);
-    static final Vector4f currentChroma = new Vector4f(1.0f, 1.0f, 1.0f, 0.0f);
-    static final Vector4f currentHeights = new Vector4f(NO_THINNING, NO_THINNING + 1.0f, 0.0f, 0.0f);
-    static float currentExposure;
-    static boolean hasCurrent;
-    static int currentSkyType = -1;
-    static long lastNanos;
+    final Vector4f current = new Vector4f(0.0f);
+    final Vector4f currentChroma = new Vector4f(1.0f, 1.0f, 1.0f, 0.0f);
+    final Vector4f currentHeights = new Vector4f(NO_THINNING, NO_THINNING + 1.0f, 0.0f, 0.0f);
+    float currentExposure;
+    boolean hasCurrent;
+    int currentSkyType = -1;
+    long lastNanos;
     static long lastLogNanos;
+
+    private static final PerView<BiomeAmbiance> VIEWS = new PerView<>(BiomeAmbiance::new);
 
     private BiomeAmbiance() {
     }
 
+    /** The selected view's. */
+    static BiomeAmbiance here() {
+        return VIEWS.get();
+    }
+
     /** How each channel's extinction compares with the density handed over by {@link #update}. */
-    public static Vector4f chroma() {
+    public Vector4f chroma() {
         return new Vector4f(currentChroma);
     }
 
     /** Water extinction per block around the camera in xyz, w 1 once there is a world to take it from. */
-    public static Vector4f waterExtinction() {
+    public Vector4f waterExtinction() {
         return new Vector4f(waterExtinction);
     }
 
@@ -405,7 +413,7 @@ public final class BiomeAmbiance {
      * The share of the water's extinction that scatters in xyz; in w how much of the sky reaches the surface of the
      * water the camera is in, 0 to 1 (1 out of water).
      */
-    public static Vector4f waterAlbedo() {
+    public Vector4f waterAlbedo() {
         return new Vector4f(waterAlbedo);
     }
 
@@ -413,7 +421,7 @@ public final class BiomeAmbiance {
      * Seen from under water: the colour the view fades into in xyz and the distance in blocks it fades over in w
      * (0 while the option is off, for the shaders' own).
      */
-    public static Vector4f waterFog() {
+    public Vector4f waterFog() {
         return new Vector4f(waterFog);
     }
 
@@ -421,7 +429,7 @@ public final class BiomeAmbiance {
      * The vanilla water colour of the camera's biome, eased, each channel 0 to 1 (0 before a world): the shaders
      * colour water of another biome in view by how its own colour differs from this one (water_medium.glsl).
      */
-    public static Vector3f waterTint() {
+    public Vector3f waterTint() {
         return new Vector3f(waterTint);
     }
 
@@ -438,7 +446,7 @@ public final class BiomeAmbiance {
      * by the biome's air - sharp over a desert, a peak or the open sea, dimmed in a swamp's or a jungle's haze.
      * The biome's part follows the eased haze, so it fades across a border with it.
      */
-    public static float starClarity(float eyeY) {
+    public float starClarity(float eyeY) {
         if (ModBackdrop.modStars()) {
             // A mod draws the night sky's stars itself; negative tells the star pass to draw none of its own.
             return -1.0f;
@@ -458,15 +466,15 @@ public final class BiomeAmbiance {
      * (its sky light, 0 to 1, eased), which the air's own haze (aerial perspective) follows whether or not Biome
      * Ambiance is on: it is lit by the sky, and has no business filling a cave.
      */
-    public static Vector4f heights() {
+    public Vector4f heights() {
         return new Vector4f(currentHeights.x, currentHeights.y, skyOpen, 0.0f);
     }
 
     /** The camera's sky light, 0 to 1, eased like the haze; 0 outside the overworld. */
-    static float skyOpen;
-    static boolean hasSkyOpen;
+    float skyOpen;
+    boolean hasSkyOpen;
 
-    static void updateSkyOpen(ClientLevel level, Vec3 cameraPos, float blend, int skyType) {
+    void updateSkyOpen(ClientLevel level, Vec3 cameraPos, float blend, int skyType) {
         float target = 0.0f;
         if (level != null && skyType == OVERWORLD_SKY) {
             target = level.getBrightness(LightLayer.SKY, BlockPos.containing(cameraPos)) / 15.0f;
@@ -486,8 +494,10 @@ public final class BiomeAmbiance {
         PACK_BY_BIOME.clear();
         PACK_WATER_BY_BIOME.clear();
         PACK_WATER_COLOUR_BY_BIOME.clear();
-        hasCurrent = false;
-        hasWater = false;
+        VIEWS.forEach(each -> {
+            each.hasCurrent = false;
+            each.hasWater = false;
+        });
         Optional<Resource> resource = minecraft.getResourceManager().getResource(PACK_FOG);
         if (resource.isEmpty()) {
             // No Bedrock pack brings a fog: the built-in one is taken, the same file a converted pack would bring
@@ -610,7 +620,7 @@ public final class BiomeAmbiance {
         }
     }
 
-    static float blend(long now) {
+    float blend(long now) {
         float seconds = Math.min((now - lastNanos) / 1.0e9f, 1.0f);
         return 1.0f - (float) Math.exp(-seconds * 3.0f / BLEND_SECONDS);
     }
@@ -619,7 +629,7 @@ public final class BiomeAmbiance {
      * The value handed to the shaders: extinction per block in w, zero when the option is off. In the overworld xyz
      * is a tint for sky-lit haze; in the Nether and the End it is the haze colour itself.
      */
-    public static Vector4f update(Minecraft minecraft, Vec3 cameraPos, int skyType, float rain,
+    public Vector4f update(Minecraft minecraft, Vec3 cameraPos, int skyType, float rain,
         org.joml.Vector4fc vanillaFogColor) {
         ClientLevel level = minecraft.level;
         if (level != derivedFor) {
@@ -636,7 +646,7 @@ public final class BiomeAmbiance {
         if (level != null) {
             sample(level, cameraPos);
         }
-        updateWater(level, cameraPos, blend, enabled);
+        updateWater(this, level, cameraPos, blend, enabled);
         updateSkyOpen(level, cameraPos, blend, skyType);
         if (!enabled || level == null) {
             hasCurrent = false;

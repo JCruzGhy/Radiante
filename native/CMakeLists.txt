@@ -154,6 +154,11 @@ if(PRISM_ENABLE_NRD)
     # where it is not a given.
     set(NRD_SUPPORTS_QUAD_INTRINSICS OFF CACHE BOOL "Quad intrinsics in NRD shaders" FORCE)
 
+    # FidelityFX leaves the platform set as Visual Studio takes it. Ninja takes none, and stopped at what NRD downloads.
+    if(NOT CMAKE_GENERATOR MATCHES "Visual Studio")
+        unset(CMAKE_GENERATOR_PLATFORM CACHE)
+    endif()
+
     add_subdirectory(extern/nrd EXCLUDE_FROM_ALL)
 
     set(NRD_INCLUDE_DIR ${PROJECT_SOURCE_DIR}/extern/nrd/Include)

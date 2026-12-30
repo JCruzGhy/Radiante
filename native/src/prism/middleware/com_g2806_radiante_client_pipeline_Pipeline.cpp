@@ -36,7 +36,7 @@ std::string moduleOf(const std::string &attribute) {
 extern "C" {
 
 JNIEXPORT void JNICALL Java_com_g2806_radiante_client_pipeline_Pipeline_buildNative(JNIEnv *, jclass, jlong params) {
-    jni::guard("[Radiante] buildNative", [params] {
+    jni::guardEveryView("[Radiante] buildNative", [params] {
         auto framework = jni::framework();
         auto pipeline = framework != nullptr ? framework->pipeline() : nullptr;
         if (pipeline != nullptr) pipeline->buildWorldPipelineBlueprint(jni::as<WorldPipelineBuildParams *>(params));
@@ -126,7 +126,7 @@ JNIEXPORT jboolean JNICALL Java_com_g2806_radiante_client_pipeline_Pipeline_setR
                                                                                                 jstring value) {
     std::string attribute;
     const auto subject = [&attribute](std::ostream &out) { out << "[Radiante] setting " << attribute << " live"; };
-    return jni::boolean(jni::guard(subject, false, [&] {
+    return jni::boolean(jni::guardEveryView(subject, [&] {
         auto nameText = jni::utf8(env, name);
         auto valueText = jni::utf8(env, value);
         if (!nameText.has_value() || !valueText.has_value()) return false;

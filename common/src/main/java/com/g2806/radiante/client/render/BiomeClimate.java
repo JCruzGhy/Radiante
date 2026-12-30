@@ -1,5 +1,6 @@
 package com.g2806.radiante.client.render;
 
+import com.g2806.radiante.client.view.PerView;
 import com.google.gson.JsonElement;
 import com.mojang.serialization.JsonOps;
 import java.nio.charset.StandardCharsets;
@@ -28,24 +29,31 @@ public final class BiomeClimate {
     private static final float DEFAULT_DOWNFALL = 0.5f;
 
     private static final Map<Holder<Biome>, Float> DOWNFALL = new IdentityHashMap<>();
-    private static Object downfallFor;
+    private Object downfallFor;
 
     /** x temperature, y downfall, z snowy 0..1, w dry 0..1, all eased. */
-    private static final Vector4f climate = new Vector4f(0.8f, 0.4f, 0.0f, 0.0f);
-    private static int biomeId;
-    private static int previousBiomeId;
-    private static float idBlend = 1.0f;
-    private static boolean hasClimate;
-    private static long lastNanos;
+    private final Vector4f climate = new Vector4f(0.8f, 0.4f, 0.0f, 0.0f);
+    private int biomeId;
+    private int previousBiomeId;
+    private float idBlend = 1.0f;
+    private boolean hasClimate;
+    private long lastNanos;
+
+    private static final PerView<BiomeClimate> VIEWS = new PerView<>(BiomeClimate::new);
 
     private BiomeClimate() {
+    }
+
+    /** The selected view's. */
+    static BiomeClimate here() {
+        return VIEWS.get();
     }
 
     /**
      * Eases the climate towards the biome at the camera; call once per frame before reading the values. Without a
      * level everything stays where it was.
      */
-    public static void update(Minecraft minecraft, Vec3 cameraPos) {
+    public void update(Minecraft minecraft, Vec3 cameraPos) {
         ClientLevel level = minecraft.level;
         long now = System.nanoTime();
         float seconds = Math.min((now - lastNanos) / 1.0e9f, 1.0f);
@@ -99,20 +107,20 @@ public final class BiomeClimate {
     }
 
     /** x temperature, y downfall, z snowy weight, w dry weight, eased. */
-    public static Vector4f climate() {
+    public Vector4f climate() {
         return new Vector4f(climate);
     }
 
-    public static int biomeId() {
+    public int biomeId() {
         return biomeId;
     }
 
-    public static int previousBiomeId() {
+    public int previousBiomeId() {
         return previousBiomeId;
     }
 
     /** 0 just after the biome changed, 1 once it has fully faded in. */
-    public static float idBlend() {
+    public float idBlend() {
         return idBlend;
     }
 

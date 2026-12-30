@@ -27,13 +27,13 @@ JNIEXPORT void JNICALL Java_com_g2806_radiante_client_option_Options_nativeSetCh
                                                                                                      jint size,
                                                                                                      jboolean write) {
     Renderer::options.chunkBuildingBatchSize = static_cast<uint32_t>(size);
-    if (jni::isTrue(write)) jni::guard("[Radiante] nativeSetChunkBuildingBatchSize", restartChunkScheduler);
+    if (jni::isTrue(write)) jni::guardEveryView("[Radiante] nativeSetChunkBuildingBatchSize", restartChunkScheduler);
 }
 
 JNIEXPORT void JNICALL Java_com_g2806_radiante_client_option_Options_nativeSetChunkBuildingTotalBatches(
     JNIEnv *, jclass, jint batches, jboolean write) {
     Renderer::options.chunkBuildingTotalBatches = static_cast<uint32_t>(batches);
-    if (jni::isTrue(write)) jni::guard("[Radiante] nativeSetChunkBuildingTotalBatches", restartChunkScheduler);
+    if (jni::isTrue(write)) jni::guardEveryView("[Radiante] nativeSetChunkBuildingTotalBatches", restartChunkScheduler);
 }
 
 JNIEXPORT void JNICALL Java_com_g2806_radiante_client_option_Options_nativeSetEntityLightReach(JNIEnv *,
@@ -48,7 +48,7 @@ JNIEXPORT void JNICALL Java_com_g2806_radiante_client_option_Options_nativeSetCo
     const bool collect = jni::isTrue(collectChunkEmission);
     if (Renderer::options.collectChunkEmission == collect) return;
     Renderer::options.collectChunkEmission = collect;
-    jni::guard("[Radiante] nativeSetCollectChunkEmission", [collect] {
+    jni::guardEveryView("[Radiante] nativeSetCollectChunkEmission", [collect] {
         if (auto chunks = jni::chunks()) chunks->setCollectChunkEmission(collect);
         if (collect) return;
         if (auto textures = jni::textures()) textures->releaseEmission();

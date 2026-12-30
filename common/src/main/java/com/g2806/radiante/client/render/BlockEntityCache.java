@@ -2,6 +2,7 @@ package com.g2806.radiante.client.render;
 
 import com.g2806.radiante.client.render.EntityManager.PendingEntity;
 import com.g2806.radiante.client.render.EntityManager.PendingLayer;
+import com.g2806.radiante.client.view.PerView;
 import com.g2806.radiante.compat.VersionCompat;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -24,6 +25,9 @@ import org.lwjgl.system.MemoryUtil;
  * found out at its next look and collected every frame from then on, until it rests again.
  */
 final class BlockEntityCache {
+
+    /** One for each view: every player of a split screen has a level of their own, with block entities of its own. */
+    private static final PerView<BlockEntityCache> VIEWS = new PerView<>(BlockEntityCache::new, BlockEntityCache::clear);
 
     /** Frames between looks at a block entity whose geometry has stayed the same, at most. */
     private static final int MAX_INTERVAL = 8;
@@ -49,38 +53,40 @@ final class BlockEntityCache {
     }
 
     /** By block position, or by entity id. */
-    private static final Map<Object, Entry> ENTRIES = new HashMap<>();
+    private final Map<Object, Entry> ENTRIES = new HashMap<>();
     /** Native copies of the content names the kept layers carry, by name. */
-    private static final Map<String, Long> NAME_ADDRESSES = new HashMap<>();
+    private final Map<String, Long> NAME_ADDRESSES = new HashMap<>();
     static final String NAME_PREFIX = "be:";
 
-    static long nameAddress(String name) {
+    long nameAddress(String name) {
         Long address = NAME_ADDRESSES.get(name);
         return address == null ? 0L : address;
     }
-    private static int frame;
-    private static Object level;
-    private static boolean dirty;
+    private int frame;
+    private Object level;
+    private boolean dirty;
 
     private BlockEntityCache() {
     }
 
+    /** The selected view's. */
+    static BlockEntityCache here() {
+        return VIEWS.get();
+    }
+
     /** Texture ids and hit groups may have changed: everything is collected afresh. */
     static void invalidate() {
-        dirty = true;
+        VIEWS.forEach(cache -> cache.dirty = true);
         RigidPartCache.invalidate();
     }
 
-    static void beginFrame(Object currentLevel) {
-        RigidPartCache.beginFrame(currentLevel);
+    void beginFrame(Object currentLevel) {
+        RigidPartCache.here().beginFrame(currentLevel);
         frame++;
         if (dirty || currentLevel != level) {
             dirty = false;
             level = currentLevel;
-            for (Entry entry : ENTRIES.values()) {
-                free(entry);
-            }
-            ENTRIES.clear();
+            clear();
         }
         if ((frame & 255) == 0) {
             for (Iterator<Entry> iterator = ENTRIES.values().iterator(); iterator.hasNext();) {
@@ -94,7 +100,7 @@ final class BlockEntityCache {
     }
 
     /** Adds the kept geometry of this block entity to {@code pending}; false when it has to be collected. */
-    static boolean reuse(BlockPos pos, BlockEntity blockEntity, List<PendingEntity> pending) {
+    boolean reuse(BlockPos pos, BlockEntity blockEntity, List<PendingEntity> pending) {
         Entry entry = ENTRIES.get(pos);
         if (entry == null) {
             return false;
@@ -112,7 +118,7 @@ final class BlockEntityCache {
      * framed maps are hundreds of them, each several hundred vertices that were written, copied and compared again
      * every frame.
      */
-    static boolean reuseEntity(int id, double x, double y, double z, List<PendingEntity> pending) {
+    boolean reuseEntity(int id, double x, double y, double z, List<PendingEntity> pending) {
         Entry entry = ENTRIES.get(id);
         if (entry == null) {
             return false;
@@ -129,7 +135,7 @@ final class BlockEntityCache {
         return true;
     }
 
-    static void collectedEntity(int id, List<PendingEntity> collected, long arenaBase) {
+    void collectedEntity(int id, List<PendingEntity> collected, long arenaBase) {
         Integer key = id;
         store(key, key, MAX_INTERVAL, id, collected, arenaBase);
     }
@@ -165,7 +171,7 @@ final class BlockEntityCache {
      * Called with what was just collected for a block entity, {@code collected} being this frame's entries (their
      * vertices still in the frame's arena, at {@code arenaBase}).
      */
-    static void collected(BlockPos pos, BlockEntity blockEntity, List<PendingEntity> collected, long arenaBase) {
+    void collected(BlockPos pos, BlockEntity blockEntity, List<PendingEntity> collected, long arenaBase) {
         int limit = blockEntity instanceof SignBlockEntity || blockEntity instanceof SkullBlockEntity
             || blockEntity instanceof LidBlockEntity
             ? MAX_STATIC_INTERVAL : MAX_INTERVAL;
@@ -177,7 +183,7 @@ final class BlockEntityCache {
         }
     }
 
-    private static Entry store(Object key, Object owner, int limit, long nameKey, List<PendingEntity> collected,
+    private Entry store(Object key, Object owner, int limit, long nameKey, List<PendingEntity> collected,
         long arenaBase) {
         long hash = 0xCBF29CE484222325L;
         long size = 0L;
@@ -244,7 +250,14 @@ final class BlockEntityCache {
         return entry;
     }
 
-    private static void free(Entry entry) {
+    private void clear() {
+        for (Entry entry : ENTRIES.values()) {
+            free(entry);
+        }
+        ENTRIES.clear();
+    }
+
+    private void free(Entry entry) {
         if (entry.memory != 0L) {
             MemoryUtil.nmemFree(entry.memory);
             entry.memory = 0L;

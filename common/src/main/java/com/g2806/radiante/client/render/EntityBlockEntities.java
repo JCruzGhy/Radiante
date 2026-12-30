@@ -61,7 +61,7 @@ public final class EntityBlockEntities {
                         continue;
                     }
                     // One that has not changed is handed back as it was; see BlockEntityCache.
-                    if (BlockEntityCache.reuse(pos, entry.getValue(), PENDING)) {
+                    if (BlockEntityCache.here().reuse(pos, entry.getValue(), PENDING)) {
                         continue;
                     }
                     BlockEntityRenderState state = minecraft.getBlockEntityRenderDispatcher()
@@ -84,10 +84,16 @@ public final class EntityBlockEntities {
     }
 
     /** Beacons in loaded chunks, found by a sweep every so often; see addFarBeacons. */
-    static final List<BlockPos> BEACONS = new ArrayList<>();
+    private static final com.g2806.radiante.client.view.PerView<BeaconSweep> SWEEPS =
+        new com.g2806.radiante.client.view.PerView<>(BeaconSweep::new);
     static final int BEACON_SWEEP_FRAMES = 40;
-    static int beaconSweepCountdown;
-    static Object beaconSweepLevel;
+
+    /** The beacons found around one view, when to look again, and in which world they are. */
+    private static final class BeaconSweep {
+        final List<BlockPos> beacons = new ArrayList<>();
+        int countdown;
+        Object level;
+    }
 
     /**
      * A beacon's beam is seen from as far as its chunk is loaded, unlike every other block entity, which ends at
@@ -97,13 +103,14 @@ public final class EntityBlockEntities {
      */
     static void addFarBeacons(Minecraft minecraft, Vec3 camera, float partialTicks,
         List<BlockEntityRenderState> states) {
-        if (beaconSweepLevel != minecraft.level) {
-            beaconSweepLevel = minecraft.level;
-            beaconSweepCountdown = 0;
+        BeaconSweep sweep = SWEEPS.get();
+        if (sweep.level != minecraft.level) {
+            sweep.level = minecraft.level;
+            sweep.countdown = 0;
         }
-        if (beaconSweepCountdown-- <= 0) {
-            beaconSweepCountdown = BEACON_SWEEP_FRAMES;
-            BEACONS.clear();
+        if (sweep.countdown-- <= 0) {
+            sweep.countdown = BEACON_SWEEP_FRAMES;
+            sweep.beacons.clear();
             int centerX = Mth.floor(camera.x()) >> 4;
             int centerZ = Mth.floor(camera.z()) >> 4;
             int radius = minecraft.options.getEffectiveRenderDistance();
@@ -115,20 +122,20 @@ public final class EntityBlockEntities {
                     }
                     for (BlockEntity blockEntity : chunk.getBlockEntities().values()) {
                         if (blockEntity instanceof net.minecraft.world.level.block.entity.BeaconBlockEntity) {
-                            BEACONS.add(blockEntity.getBlockPos());
+                            sweep.beacons.add(blockEntity.getBlockPos());
                         }
                     }
                 }
             }
         }
-        if (BEACONS.isEmpty()) {
+        if (sweep.beacons.isEmpty()) {
             return;
         }
         java.util.Set<BlockPos> present = new java.util.HashSet<>();
         for (BlockEntityRenderState state : states) {
             present.add(state.blockPos);
         }
-        for (BlockPos pos : BEACONS) {
+        for (BlockPos pos : sweep.beacons) {
             if (present.contains(pos) || !(minecraft.level.getBlockEntity(pos)
                 instanceof net.minecraft.world.level.block.entity.BeaconBlockEntity beacon)) {
                 continue;
@@ -346,7 +353,7 @@ public final class EntityBlockEntities {
         DevProfiler.kind(null);
         BlockEntity cached = CACHE_CANDIDATES.get(pos);
         if (cached != null) {
-            BlockEntityCache.collected(pos, cached, PENDING.subList(before, PENDING.size()), ARENA.addressOf(0L));
+            BlockEntityCache.here().collected(pos, cached, PENDING.subList(before, PENDING.size()), ARENA.addressOf(0L));
         }
         if (Options.debugLogging && DEBUG_BLOCK_ENTITIES < 20) {
             for (RenderType type : COLLECTOR.layers().keySet()) {

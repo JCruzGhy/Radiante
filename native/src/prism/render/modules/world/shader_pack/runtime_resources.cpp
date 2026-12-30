@@ -263,6 +263,18 @@ std::shared_ptr<gpu::DeviceLocalBuffer> ShaderPack::findRuntimeVKBuffer(const Ru
 }
 
 double ShaderPack::evaluateResourceExpression(const std::string &expression) const {
+    if (attributeNumbersError_ == nullptr) {
+        const auto numberOf = [&](const std::string &name) -> std::optional<double> {
+            for (const auto &variable : runtimeResourceExpressionVariables_) {
+                if (variable.name == name) return variable.value;
+            }
+            const auto found = attributeNumberIndices_.find(name);
+            if (found == attributeNumberIndices_.end()) return std::nullopt;
+            return attributeNumbers_[found->second].value;
+        };
+        if (auto number = resourceExpressions_.evaluate(expression, numberOf)) return *number;
+    }
+
     shader_pack::ExpressionScope scope;
     for (const auto &variable : runtimeResourceExpressionVariables_) scope.add(variable.name, &variable.value);
     shader_pack::addAttributeNumbers(scope, attributeNumbers_, attributeNumbersError_);

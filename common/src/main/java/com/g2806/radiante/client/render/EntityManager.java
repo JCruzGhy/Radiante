@@ -2,6 +2,7 @@ package com.g2806.radiante.client.render;
 
 import com.g2806.radiante.client.option.Options;
 import com.g2806.radiante.client.proxy.world.EntityProxy;
+import com.g2806.radiante.client.view.PerView;
 import com.mojang.blaze3d.vertex.PoseStack;
 import java.util.ArrayList;
 import java.util.List;
@@ -157,7 +158,7 @@ public final class EntityManager {
     static final int RAY_TRACING_PARTICLE = 0b00100000;
     static final int RAY_TRACING_CLOUD = 0b01000000;
     static final int CLOUD_ID = "radiante:clouds".hashCode();
-    static final CloudGeometry CLOUDS = new CloudGeometry();
+    static final PerView<CloudGeometry> CLOUDS = new PerView<>(CloudGeometry::new, CloudGeometry::close);
     static final int NAME_TAG_ID_SALT = 0x6E616D65;
     static final int HIDDEN_ID_SALT = 0x68696464;
     static final int PARTICLES_ID = "radiante:particles".hashCode();
@@ -267,7 +268,7 @@ public final class EntityManager {
         frameTransformCount = 0;
         // Last frame's vertex copies were consumed by the upload below; the arena starts over.
         ARENA.reset();
-        BlockEntityCache.beginFrame(minecraft.level);
+        BlockEntityCache.here().beginFrame(minecraft.level);
         CACHE_CANDIDATES.clear();
 
         DevProfiler.partsBegin();
@@ -405,7 +406,7 @@ public final class EntityManager {
             && (state instanceof net.minecraft.client.renderer.entity.state.ItemFrameRenderState
                 || state instanceof net.minecraft.client.renderer.entity.state.PaintingRenderState
                 || state instanceof net.minecraft.client.renderer.entity.state.ArmorStandRenderState);
-        if (still && BlockEntityCache.reuseEntity(historyId(state), state.x, state.y, state.z, PENDING)) {
+        if (still && BlockEntityCache.here().reuseEntity(historyId(state), state.x, state.y, state.z, PENDING)) {
             return;
         }
 
@@ -461,7 +462,7 @@ public final class EntityManager {
         addPending(historyId(state), state.x, state.y, state.z, RAY_TRACING_WORLD, still);
         DevProfiler.kind(null);
         if (still) {
-            BlockEntityCache.collectedEntity(historyId(state), PENDING.subList(before, PENDING.size()),
+            BlockEntityCache.here().collectedEntity(historyId(state), PENDING.subList(before, PENDING.size()),
                 ARENA.addressOf(0L));
         }
 

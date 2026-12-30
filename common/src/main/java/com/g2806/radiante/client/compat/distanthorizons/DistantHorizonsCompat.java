@@ -3,6 +3,7 @@ package com.g2806.radiante.client.compat.distanthorizons;
 import com.g2806.radiante.client.compat.OtherMods;
 import com.g2806.radiante.client.render.RadianteRenderer;
 import com.g2806.radiante.client.option.Options;
+import com.g2806.radiante.client.view.PerView;
 import net.minecraft.client.CloudStatus;
 import net.minecraft.client.Minecraft;
 import net.minecraft.world.phys.Vec3;
@@ -21,7 +22,8 @@ public final class DistantHorizonsCompat {
     private static final String API_CLASS = "com.seibel.distanthorizons.api.DhApi";
 
     private static final boolean INSTALLED = isInstalled();
-    private static LodTerrain terrain;
+    /** One a view: it follows its camera. */
+    private static final PerView<LodTerrain> TERRAIN = new PerView<>(() -> new LodTerrain(), terrain -> terrain.close());
     private static boolean failed;
 
     private DistantHorizonsCompat() {
@@ -83,10 +85,7 @@ public final class DistantHorizonsCompat {
             return;
         }
         try {
-            if (terrain == null) {
-                terrain = new LodTerrain();
-            }
-            terrain.update(minecraft, camera);
+            TERRAIN.get().update(minecraft, camera);
         } catch (LinkageError | RuntimeException e) {
             disable(e);
         }
@@ -102,10 +101,7 @@ public final class DistantHorizonsCompat {
             return;
         }
         try {
-            if (terrain != null) {
-                terrain.close();
-                terrain = null;
-            }
+            TERRAIN.releaseAll();
             DhData.runRenderThreadTasks();
         } catch (LinkageError | RuntimeException e) {
             disable(e);
@@ -156,7 +152,7 @@ public final class DistantHorizonsCompat {
      * reach ends well inside what Distant Horizons draws.
      */
     public static float reach() {
-        LodTerrain current = terrain;
+        LodTerrain current = TERRAIN.getIfMade();
         return current == null || failed ? 0.0f : current.reach();
     }
 
@@ -164,10 +160,7 @@ public final class DistantHorizonsCompat {
         failed = true;
         RadianteRenderer.LOGGER.error("Distant Horizons terrain turned off: this version of Distant Horizons is "
             + "not one Radiante understands", cause);
-        if (terrain != null) {
-            terrain.close();
-            terrain = null;
-        }
+        TERRAIN.releaseAll();
     }
 
     private static boolean isInstalled() {

@@ -1,5 +1,6 @@
 package com.g2806.radiante.client.render;
 
+import com.g2806.radiante.client.view.PerView;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
@@ -28,20 +29,27 @@ public final class WaterBody {
     private static final float HALF_LIFE = 0.4f;
     private static final int[][] DIRECTIONS = {{1, 0}, {0, 1}, {1, 1}, {1, -1}};
 
-    private static float depth;
-    private static float width;
-    private static float targetDepth;
-    private static float targetWidth;
-    private static long lastBlock = Long.MIN_VALUE;
-    private static int framesSinceScan;
-    private static long lastNanos;
-    private static Object level;
+    private float depth;
+    private float width;
+    private float targetDepth;
+    private float targetWidth;
+    private long lastBlock = Long.MIN_VALUE;
+    private int framesSinceScan;
+    private long lastNanos;
+    private Object level;
+
+    private static final PerView<WaterBody> VIEWS = new PerView<>(WaterBody::new);
 
     private WaterBody() {
     }
 
+    /** The selected view's. */
+    static WaterBody here() {
+        return VIEWS.get();
+    }
+
     /** Call once per frame. */
-    public static void update(Minecraft minecraft, Vec3 cameraPos) {
+    public void update(Minecraft minecraft, Vec3 cameraPos) {
         long now = System.nanoTime();
         float seconds = lastNanos == 0L ? 0.0f : Math.min((now - lastNanos) / 1.0e9f, 1.0f);
         lastNanos = now;
@@ -76,12 +84,12 @@ public final class WaterBody {
     }
 
     /** Height of the water column at the eye, floor to surface, in blocks; 0 out of water. */
-    public static float depth() {
+    public float depth() {
         return depth;
     }
 
     /** How far the water runs across at eye level, in blocks (1 for a 1x1 pool); 0 out of water. */
-    public static float width() {
+    public float width() {
         return width;
     }
 

@@ -2,6 +2,7 @@ package com.g2806.radiante.client.render;
 
 import com.g2806.radiante.client.option.Options;
 import com.g2806.radiante.client.pipeline.PipelineSettings;
+import com.g2806.radiante.client.view.PerView;
 import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -22,6 +23,9 @@ import net.minecraft.world.phys.Vec3;
  * Simulation time follows level game time so ripples pause cleanly in the settings screen and Photo Mode.
  */
 public final class WaterRipples {
+
+    /** One for each view, as they start over when the level changes. */
+    private static final PerView<WaterRipples> VIEWS = new PerView<>(WaterRipples::new);
 
     public static final int MAX_RIPPLES = 16;
     /** 1 control vec4 + 16 pos vec4 + 16 data vec4 = 33 vec4s = 132 floats (528 bytes). */
@@ -59,28 +63,31 @@ public final class WaterRipples {
         int lastSeenFrame;
     }
 
-    private static final Ripple[] RIPPLES = new Ripple[MAX_RIPPLES];
-    static {
+    private final Ripple[] RIPPLES = new Ripple[MAX_RIPPLES];
+
+    private final Int2ObjectOpenHashMap<TrackedEntity> TRACKED = new Int2ObjectOpenHashMap<>();
+    private final float[] PACKED = new float[PACKED_FLOATS];
+    private static final BlockPos.MutableBlockPos SCAN_POS = new BlockPos.MutableBlockPos();
+
+    private ClientLevel lastLevel;
+    private double lastTimeSec = Double.NaN;
+    private int frameId;
+    private float cachedSetting = 1.0f;
+    private long settingReadAt;
+
+    private WaterRipples() {
         for (int i = 0; i < MAX_RIPPLES; i++) {
             RIPPLES[i] = new Ripple();
         }
     }
 
-    private static final Int2ObjectOpenHashMap<TrackedEntity> TRACKED = new Int2ObjectOpenHashMap<>();
-    private static final float[] PACKED = new float[PACKED_FLOATS];
-    private static final BlockPos.MutableBlockPos SCAN_POS = new BlockPos.MutableBlockPos();
-
-    private static ClientLevel lastLevel;
-    private static double lastTimeSec = Double.NaN;
-    private static int frameId;
-    private static float cachedSetting = 1.0f;
-    private static long settingReadAt;
-
-    private WaterRipples() {
+    /** The selected view's. */
+    static WaterRipples here() {
+        return VIEWS.get();
     }
 
     /** Updates active ripples and returns the packed float layout for {@code SkyUBO} (length {@link #PACKED_FLOATS}). */
-    public static float[] update(Minecraft minecraft, Vec3 cameraPos, float groundWetness, long gameTime,
+    public float[] update(Minecraft minecraft, Vec3 cameraPos, float groundWetness, long gameTime,
                                  float partialTick) {
         java.util.Arrays.fill(PACKED, 0.0f);
         ClientLevel level = minecraft.level;
@@ -166,7 +173,7 @@ public final class WaterRipples {
         return PACKED;
     }
 
-    private static void scanEntities(ClientLevel level, Vec3 cameraPos, float groundWetness, double nowSec,
+    private void scanEntities(ClientLevel level, Vec3 cameraPos, float groundWetness, double nowSec,
                                      double dt, float partialTick) {
         boolean puddlesActive = Options.rainWetness && groundWetness > 0.12f;
         for (Entity entity : level.entitiesForRendering()) {
@@ -267,8 +274,8 @@ public final class WaterRipples {
 
     /** Returns the world Y of the water surface near (x, y, z), or {@code Double.NaN} if no surface water is near. */
     /** A ring for each foot that comes down this frame (Footsteps) on open ground that holds the rain's water. */
-    private static void stepRipples(ClientLevel level, Vec3 cameraPos, double nowSec) {
-        for (Footsteps.Footfall fall : Footsteps.footfalls()) {
+    private void stepRipples(ClientLevel level, Vec3 cameraPos, double nowSec) {
+        for (Footsteps.Footfall fall : Footsteps.here().footfalls()) {
             int bx = Mth.floor(fall.x);
             int bz = Mth.floor(fall.z);
             int groundY = Mth.floor(fall.y - 0.05);
@@ -315,7 +322,7 @@ public final class WaterRipples {
         return Double.NaN;
     }
 
-    private static void spawnRipple(Vec3 cameraPos, double nowSec, double x, double y, double z,
+    private void spawnRipple(Vec3 cameraPos, double nowSec, double x, double y, double z,
                                     float speed, float amplitude, float maxAge, float kind) {
         // Coalesce impulses spawned nearly on top of an existing fresh impulse (< 0.18 blocks, < 0.08 s old).
         for (Ripple r : RIPPLES) {
@@ -363,7 +370,7 @@ public final class WaterRipples {
         target.active = true;
     }
 
-    private static boolean isEnabled() {
+    private boolean isEnabled() {
         long now = System.nanoTime();
         if (now - settingReadAt > 250_000_000L) {
             settingReadAt = now;
@@ -377,7 +384,7 @@ public final class WaterRipples {
         return cachedSetting > 0.001f;
     }
 
-    private static void reset(ClientLevel level, double nowSec) {
+    private void reset(ClientLevel level, double nowSec) {
         lastLevel = level;
         lastTimeSec = nowSec;
         TRACKED.clear();

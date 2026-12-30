@@ -197,12 +197,12 @@ public abstract class GameRendererMixin {
             return original;
         }
 
-        return Math.max(original, ChunkManager.compiledSectionCount());
+        return Math.max(original, ChunkManager.here().compiledSectionCount());
     }
 
     @ModifyExpressionValue(method = "takeAutoScreenshot", at = @At(value = "INVOKE",
         target = "Lnet/minecraft/client/renderer/LevelRenderer;hasRenderedAllSections()Z"))
     private boolean radiante$builtAllSectionsForWorldIcon(boolean original) {
-        return RadianteRenderer.isRayTracingEnabled() ? ChunkManager.hasBuiltEverything() : original;
+        return RadianteRenderer.isRayTracingEnabled() ? ChunkManager.here().hasBuiltEverything() : original;
     }
 }

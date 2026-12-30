@@ -1,5 +1,6 @@
 package com.g2806.radiante.client.gui;
 
+import com.g2806.radiante.api.RadianteViews;
 import com.g2806.radiante.client.RadianteClient;
 import com.g2806.radiante.client.proxy.vulkan.RendererProxy;
 import com.g2806.radiante.client.proxy.vulkan.TextureProxy;
@@ -87,9 +88,11 @@ public final class PipelineCompile {
         finishIfDone(Minecraft.getInstance());
         Run run = new Run(ownPopup);
         TextureProxy.startDeferring();
+        int view = RadianteViews.current();
         // The renderer compiles shaders recursively, so the thread gets the same large stack its start-up has.
         run.thread = new Thread(null, () -> {
             String result;
+            RendererProxy.selectView(view);
             try {
                 devSlowBuild();
                 result = RendererProxy.warmUpPipeline(traceWidth, traceHeight) ? ""
@@ -225,8 +228,12 @@ public final class PipelineCompile {
         }
         if (run.ownPopup) {
             if (result.isEmpty()) {
-                RebuildToast.done(minecraft, Component.translatable("toast.radiante.warmup.done"),
-                    Component.translatable("toast.radiante.warmup.done.detail"));
+                // A quick build showed nothing while it ran. With a split screen there is one for each player whenever
+                // somebody joins or leaves, and each said the shaders were ready.
+                if (shownProgress >= 0) {
+                    RebuildToast.done(minecraft, Component.translatable("toast.radiante.warmup.done"),
+                        Component.translatable("toast.radiante.warmup.done.detail"));
+                }
             } else {
                 RebuildToast.failed(minecraft, Component.translatable("toast.radiante.warmup.failed"), result);
             }

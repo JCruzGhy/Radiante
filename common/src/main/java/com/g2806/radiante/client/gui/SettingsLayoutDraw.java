@@ -319,13 +319,6 @@ final class SettingsLayoutDraw {
             drawCompileIcon(g, tagX, textY, blocked ? TEXT_BLOCKED : COMPILE_ICON);
             tagX += 10;
         }
-        if (layout.restart.needsRestart(option)) {
-            // Marked on the row itself, amber once the choice differs from what the running game uses.
-            boolean pending = layout.restart.pending(option);
-            Component tag = Component.translatable(pending ? "options.radiante.restart.tag_pending"
-                : "options.radiante.restart.tag");
-            g.text(layout.font, tag, tagX + 2, textY, pending ? 0xFFF0B040 : 0xFF808080);
-        }
         Object value = option.get();
         if (value instanceof com.g2806.radiante.client.option.EmissionColor colour
             && !colour.equals(com.g2806.radiante.client.option.EmissionColor.WHITE)) {
@@ -364,7 +357,8 @@ final class SettingsLayoutDraw {
         }
         if (layout.picksFromList(option)) {
             // An arrow on each side: the value is one of a list, and a click on either goes that way.
-            textX -= arrow();
+            // In the middle between them, which stay in place whatever is picked.
+            textX = (valueLeft + right - textWidth) / 2;
             boolean previous = hover && mouseX >= valueLeft - 4 && mouseX < valueLeft + arrow();
             boolean next = hover && !previous && mouseX >= valueLeft - 4;
             g.text(layout.font, "‹", valueLeft, textY, blocked ? TEXT_BLOCKED : previous ? ACCENT : TEXT_DIM);
@@ -449,10 +443,6 @@ final class SettingsLayoutDraw {
         String optionKey = keyOf(caption(option));
         OptionImpact declared = layout.availability.impact(option);
         OptionImpact impact = declared != null ? declared : OptionImpact.of(optionKey);
-        if (layout.restart.needsRestart(option)) {
-            lines.addAll(layout.font.split(Component.translatable("options.radiante.restart.hint")
-                .withColor(NOTICE), wrap));
-        }
         if (ShaderCompileRows.compiles(optionKey)) {
             lines.addAll(layout.font.split(Component.translatable("options.radiante.compiles.hint")
                 .withColor(COMPILE_ICON), wrap));

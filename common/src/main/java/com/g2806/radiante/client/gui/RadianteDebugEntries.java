@@ -70,7 +70,7 @@ public final class RadianteDebugEntries {
                 // Measured on the GPU with timestamps: what the frame costs there, whatever the CPU is doing.
                 String stats = Pipeline.gpuStats();
                 if (stats != null && !stats.isEmpty()) {
-                    displayer.addToGroup(DebugGroups.MISC, wrapGpuStats("PrismRT GPU: " + stats));
+                    displayer.addToGroup(DebugGroups.MISC, wrapGpuStats(gpuLine(stats, Pipeline.usesFlux())));
                 }
             }
         });
@@ -79,7 +79,7 @@ public final class RadianteDebugEntries {
             void lines(DebugScreenDisplayer displayer) {
                 long[] stats = Pipeline.sceneStats();
                 displayer.addToGroup(DebugGroups.MISC, String.format(Locale.ROOT, "Scene: %d TLAS instances, %d entity BLAS/frame, %d sections pending",
-                    stats[0], stats[1], com.g2806.radiante.client.render.ChunkManager.pendingBuilds()));
+                    stats[0], stats[1], com.g2806.radiante.client.render.ChunkManager.here().pendingBuilds()));
                 displayer.addToGroup(DebugGroups.MISC, String.format(Locale.ROOT, "Renderer VRAM: %d / %d MB", stats[2], stats[3]));
             }
         });
@@ -122,7 +122,7 @@ public final class RadianteDebugEntries {
                 displayer.addToGroup(DebugGroups.MISC, com.g2806.radiante.client.hdr.HdrDisplay.isActive()
                     ? String.format(Locale.ROOT, "HDR: on (scRGB), peak %d nits, paper white %d nits%s",
                         Options.hdrPeakNits, Options.hdrPaperWhiteNits, Options.hdrDebugView ? ", debug view" : "")
-                    : "HDR: not running (restart, and check HDR is on in Windows)");
+                    : "HDR: not running (check HDR is on in Windows)");
             }
         });
         // Its line is Minecraft's own frame rate line (withFramesOnScreen); the entry is what hides it in F3 + F6.
@@ -155,7 +155,19 @@ public final class RadianteDebugEntries {
     }
 
     /**
-     * "PrismRT GPU: 9.12 ms (world 5.10, DLSS 1.20, ...)" split at the commas into lines that fit half the screen, so
+     * "2.54 ms (prepare 0.27, flux_sun 0.11)" as players read it: "Radiante GPU: 2.54 ms · Flux (prepare 0.27, sun 0.11)".
+     * The ray tracer is named once and its passes say what they do, so that the line stays the same whichever draws.
+     */
+    static String gpuLine(String stats, boolean flux) {
+        String passes = stats.replaceAll("(?<=[( ])flux_", "");
+        int open = passes.indexOf(" (");
+        String tracer = " · " + (flux ? "Flux" : "PT");
+        return "Radiante GPU: " + (open < 0 ? passes + tracer
+            : passes.substring(0, open) + tracer + passes.substring(open));
+    }
+
+    /**
+     * "Radiante GPU: 9.12 ms · Flux (sun 0.11, DLSS 1.20, ...)" split at the commas into lines that fit half the screen, so
      * it does not run into the right-hand column of the debug screen.
      */
     static List<String> wrapGpuStats(String text) {

@@ -278,6 +278,7 @@ public final class RadianteRenderer {
 
         startStep("native renderer and its modules");
         active = true;
+        com.g2806.radiante.client.view.NativeViews.setRunning(true);
         phone = rayQueries;
         GpuCrashGuard.start(com.g2806.radiante.client.RadianteClient.radianceDir);
         // Safe mode generates no frames either; the option itself is left as saved.
@@ -338,7 +339,8 @@ public final class RadianteRenderer {
             active = false;
             GpuCrashGuard.onCleanClose();
             com.g2806.radiante.client.compat.distanthorizons.DistantHorizonsCompat.shutdown();
-            ChunkManager.shutdown();
+            ChunkManager.shutdownAll();
+            com.g2806.radiante.client.view.NativeViews.setRunning(false);
             RendererProxy.close();
         }
         return true;
@@ -492,13 +494,13 @@ public final class RadianteRenderer {
             TracedTextureDetail.reloadIfChanged(minecraft);
             EmissionTiles.registerIfNeeded(minecraft);
             BiomeAmbiance.reloadPackFogIfNeeded(minecraft);
-            ChunkManager.applyImportantUploads();
+            ChunkManager.here().applyImportantUploads();
             EntityManager.render(minecraft, levelRenderState);
             DevProfiler.mark(4);
 
             // Vanilla's "loading terrain" screen waits for the section under the player to be compiled.
             Runnable compiledCallback = levelRenderState.playerCompiledSectionCallback;
-            if (compiledCallback != null && ChunkManager.isSectionReady(cameraState.blockPos)) {
+            if (compiledCallback != null && ChunkManager.here().isSectionReady(cameraState.blockPos)) {
                 compiledCallback.run();
             }
 
@@ -569,6 +571,11 @@ public final class RadianteRenderer {
         // Primary rays are generated from the effected view, which is the matrix meant to carry camera effects.
         Matrix4f effectedView = photo ? new Matrix4f(view)
             : toRendererView(cameraShake(minecraft, cameraState).mul(cameraState.viewRotationMatrix));
+        Matrix4f tilt = photo ? null : CameraRoll.turn(fog, levelRenderState.worldPartialTicks);
+        if (tilt != null) {
+            // In front of the shake, as the packs that do it in their shaders have it: projection, tilt, shake, view.
+            effectedView = toRendererView(tilt.mul(cameraShake(minecraft, cameraState)).mul(cameraState.viewRotationMatrix));
+        }
         Matrix4f projection = new Matrix4f(cameraState.projectionMatrix);
         if (!photo) {
             applyScreenWarp(minecraft, levelRenderState, projection);
@@ -654,26 +661,26 @@ public final class RadianteRenderer {
             (float) Math.cos(moonSprite), (float) Math.sin(moonSprite));
 
 
-        BiomeClimate.update(minecraft, cameraState.pos);
-        WaterBody.update(minecraft, cameraState.pos);
-        PackPlayer.update(minecraft);
+        BiomeClimate.here().update(minecraft, cameraState.pos);
+        WaterBody.here().update(minecraft, cameraState.pos);
+        PackPlayer.here().update(minecraft);
 
         TextureAtlas celestials = minecraft.getAtlasManager().getAtlasOrThrow(AtlasIds.CELESTIALS);
         int celestialsId = TextureTracker.idOf(VersionCompat.gpuTexture(celestials));
-        Vector4f rainWetness = LightningFlash.apply(
-            RainExposure.update(minecraft, cameraState.pos.x(), cameraState.pos.z()), minecraft, cameraState.pos);
+        Vector4f rainWetness = LightningFlash.here().apply(
+            RainExposure.here().update(minecraft, cameraState.pos.x(), cameraState.pos.z()), minecraft, cameraState.pos);
         // The steps of the players and mobs this frame, which the puddles and the snow both answer (Footsteps).
-        Footsteps.update(minecraft, cameraState.pos, levelRenderState.gameTime, levelRenderState.worldPartialTicks);
-        float[] waterRipples = WaterRipples.update(minecraft, cameraState.pos, rainWetness.x(),
+        Footsteps.here().update(minecraft, cameraState.pos, levelRenderState.gameTime, levelRenderState.worldPartialTicks);
+        float[] waterRipples = WaterRipples.here().update(minecraft, cameraState.pos, rainWetness.x(),
             levelRenderState.gameTime, levelRenderState.worldPartialTicks);
         // The footprints in snow follow the ripples in the sky uniform (SnowPrints).
-        float[] snowPrints = SnowPrints.update(minecraft, cameraState.pos, levelRenderState.gameTime,
+        float[] snowPrints = SnowPrints.here().update(minecraft, cameraState.pos, levelRenderState.gameTime,
             levelRenderState.worldPartialTicks);
         float[] ripplesAndPrints = java.util.Arrays.copyOf(waterRipples, waterRipples.length + snowPrints.length);
         System.arraycopy(snowPrints, 0, ripplesAndPrints, waterRipples.length, snowPrints.length);
         waterRipples = ripplesAndPrints;
         // The ripples' control vec4 carries the camera's vanilla water colour in yzw (water_medium.glsl).
-        Vector3f waterTint = BiomeAmbiance.waterTint();
+        Vector3f waterTint = BiomeAmbiance.here().waterTint();
         waterRipples[1] = waterTint.x;
         waterRipples[2] = waterTint.y;
         waterRipples[3] = waterTint.z;
@@ -684,19 +691,19 @@ public final class RadianteRenderer {
             sky.moonPhase.ordinal(), 1.0f - sky.rainBrightness, celestialsId, celestialsId,
             spriteRect(celestials, SUN_SPRITE),
             spriteRect(celestials, moonSprite(sky.moonPhase)),
-            BiomeAmbiance.update(minecraft, cameraState.pos, skyType, 1.0f - sky.rainBrightness, fog.color),
+            BiomeAmbiance.here().update(minecraft, cameraState.pos, skyType, 1.0f - sky.rainBrightness, fog.color),
             gameRenderer.gameRenderState().lightmapRenderState.nightVisionEffectIntensity,
             new Vector4f(celestialAxis, Options.vanillaCelestialOrientation ? 1.0f : 0.0f),
-            BiomeAmbiance.chroma(), BiomeAmbiance.heights(), BiomeAmbiance.waterExtinction(),
-            BiomeAmbiance.waterAlbedo(), mobEffect,
+            BiomeAmbiance.here().chroma(), BiomeAmbiance.here().heights(), BiomeAmbiance.here().waterExtinction(),
+            BiomeAmbiance.here().waterAlbedo(), mobEffect,
             rainWetness,
-            BiomeAmbiance.waterFog(), new Vector4f(moonDirection, 0.0f), new Vector4f(moonAxis, 0.0f),
-            spriteRotation, BiomeClimate.climate(),
-            BiomeClimate.thunder(minecraft, levelRenderState.worldPartialTicks), BiomeClimate.biomeId(),
-            BiomeClimate.previousBiomeId(), BiomeClimate.idBlend(),
-            PackWeather.update(minecraft, levelRenderState.worldPartialTicks)
-                .setComponent(2, WaterBody.depth()).setComponent(3, WaterBody.width()),
-            PackPlayer.state(), PackPlayer.motion(), waterRipples));
+            BiomeAmbiance.here().waterFog(), new Vector4f(moonDirection, 0.0f), new Vector4f(moonAxis, 0.0f),
+            spriteRotation, BiomeClimate.here().climate(),
+            BiomeClimate.thunder(minecraft, levelRenderState.worldPartialTicks), BiomeClimate.here().biomeId(),
+            BiomeClimate.here().previousBiomeId(), BiomeClimate.here().idBlend(),
+            PackWeather.here().update(minecraft, levelRenderState.worldPartialTicks)
+                .setComponent(2, WaterBody.here().depth()).setComponent(3, WaterBody.here().width()),
+            PackPlayer.here().state(), PackPlayer.here().motion(), waterRipples));
     }
 
     /**
@@ -720,7 +727,7 @@ public final class RadianteRenderer {
         }
         return new Vector4f(Math.max(darkness, blindness), Math.clamp(darknessEffectScale / 0.45f, 0.0f, 1.0f),
             com.g2806.radiante.client.option.Options.volumetricFogStrength / 100.0f,
-            BiomeAmbiance.starClarity((float) player.getEyeY()));
+            BiomeAmbiance.here().starClarity((float) player.getEyeY()));
     }
 
     /** How far the custom sun path leans south of vanilla's overhead arc. */
@@ -914,7 +921,7 @@ public final class RadianteRenderer {
                 ((com.g2806.radiante.client.render.LevelExtractorAccess) minecraft.levelExtractor)
                     .radiante$sectionUpdateTracker();
             if (tracker != null) {
-                ChunkManager.update(minecraft.level, tracker, SectionPos.of(cameraPos));
+                ChunkManager.here().update(minecraft.level, tracker, SectionPos.of(cameraPos));
             }
         }
     }

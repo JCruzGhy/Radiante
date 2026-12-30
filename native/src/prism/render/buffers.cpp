@@ -242,10 +242,12 @@ void Buffers::setAndUploadWorldUniformBuffer(gpu::Data::WorldUBO &ubo) {
     ubo.cameraPosFloat = glm::vec4(0.0f);
     ubo.chunkGridInfo = glm::ivec4(0);
     ubo.chunkStorageSectionPos = glm::ivec4(0);
+    std::shared_ptr<Chunks> chunks;
     if (auto world = Renderer::instance().world(); world != nullptr) {
         ubo.cameraPos = glm::dvec4(world->getCameraPos(), 0.0);
         ubo.cameraPosFloat = glm::vec4(ubo.cameraPos);
-        if (auto chunks = world->chunks(); chunks != nullptr) {
+        chunks = world->chunks();
+        if (chunks != nullptr) {
             const VkDeviceAddress coverage = chunks->lodCoverageAddress();
             ubo.lodCoverageAddressLo = low32(coverage);
             ubo.lodCoverageAddressHi = high32(coverage);
@@ -267,8 +269,10 @@ void Buffers::setAndUploadWorldUniformBuffer(gpu::Data::WorldUBO &ubo) {
     ubo.seed = static_cast<uint32_t>(seedDistribution_(seedEngine_));
     ubo.frameCounter = frameCounter_++;
     std::copy(packParams_.begin(), packParams_.end(), ubo.packParams);
-    const auto changes = Chunks::lightChanges(glm::dvec3(ubo.cameraPos), framesSinceTimeSet_);
-    std::copy(changes.begin(), changes.end(), ubo.lightChanges);
+    if (chunks != nullptr) {
+        const auto changes = chunks->lightChanges(glm::dvec3(ubo.cameraPos), framesSinceTimeSet_);
+        std::copy(changes.begin(), changes.end(), ubo.lightChanges);
+    }
     ubo.cameraLens = cameraLens_;
     if (photoJitter_) {
         ubo.cameraJitter = r2Jitter(jitterIndex_++) - glm::vec2(0.5f);

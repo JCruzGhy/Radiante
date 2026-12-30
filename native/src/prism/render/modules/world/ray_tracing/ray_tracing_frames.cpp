@@ -89,27 +89,34 @@ void RayTracingModule::logRayQueryFrames() {
 }
 
 const std::vector<ExpressionEvaluator::Variable> &RayTracingModule::updateExpressionVariables() {
-    constexpr std::array<const char *, 7> kNames = {
-        "RENDER_WIDTH", "RENDER_HEIGHT", "CHUNK_SIZE_X", "CHUNK_SIZE_Y",
-        "CHUNK_SIZE_Z", "CHUNK_BOTTOM_SECTION_COORD", "CHUNK_NUM",
+    constexpr std::array<const char *, 9> kNames = {
+        "RENDER_WIDTH", "RENDER_HEIGHT", "FLUX_FALLS",   "FLUX_WEATHER_LIES",          "CHUNK_SIZE_X",
+        "CHUNK_SIZE_Y", "CHUNK_SIZE_Z",  "CHUNK_BOTTOM_SECTION_COORD", "CHUNK_NUM",
     };
     std::array<double, kNames.size()> values{};
-    size_t count = 2;
+    size_t count = 4;
 
     const std::shared_ptr<gpu::DeviceLocalImage> radiance = targets_.empty() ? nullptr : targets_[0][0];
     if (radiance != nullptr) {
         values[0] = static_cast<double>(radiance->width());
         values[1] = static_cast<double>(radiance->height());
     }
+    // Whether fall.comp and weather.comp have anything to do, as they ask themselves (fluxWeatherLies): a pack may lay wet
+    // or snow on the ground in dry weather too. While the module is built there is no sky yet.
+    const auto skyBuffer = Renderer::instance().buffers()->skyUniformBuffer();
+    const auto *sky = skyBuffer != nullptr ? static_cast<const gpu::Data::SkyUBO *>(skyBuffer->mappedPtr()) : nullptr;
+    const bool falls = sky == nullptr || sky->rainGradient > 0.01f;
+    values[2] = falls;
+    values[3] = falls || sky->rainWetness.x > 1e-4f || !isBuiltInShaderPack(settings_.shaderPackPath);
     auto world = Renderer::instance().world();
     auto chunks = world != nullptr ? world->chunks() : nullptr;
     if (chunks != nullptr) {
         const glm::ivec4 grid = chunks->chunkGridInfo();
-        values[2] = static_cast<double>(grid.x);
-        values[3] = static_cast<double>(grid.y);
-        values[4] = static_cast<double>(grid.z);
-        values[5] = static_cast<double>(grid.w);
-        values[6] = static_cast<double>(chunks->chunks().size());
+        values[4] = static_cast<double>(grid.x);
+        values[5] = static_cast<double>(grid.y);
+        values[6] = static_cast<double>(grid.z);
+        values[7] = static_cast<double>(grid.w);
+        values[8] = static_cast<double>(chunks->chunks().size());
         count = kNames.size();
     }
 

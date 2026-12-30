@@ -1,6 +1,7 @@
 package com.g2806.radiante.client.render;
 
 import com.g2806.radiante.client.render.EntityManager.PendingLayer;
+import com.g2806.radiante.client.view.PerView;
 import com.mojang.blaze3d.vertex.PoseStack;
 import java.lang.ref.ReferenceQueue;
 import java.lang.ref.WeakReference;
@@ -21,6 +22,9 @@ import org.lwjgl.system.MemoryUtil;
  */
 final class RigidPartCache {
 
+    /** One for each view, as it is emptied when the level changes and every player of a split screen has their own. */
+    private static final PerView<RigidPartCache> VIEWS = new PerView<>(RigidPartCache::new, RigidPartCache::clear);
+
     static final String NAME_PREFIX = "rp:";
     private static final int UNUSED_FRAMES = 600;
     /**
@@ -35,14 +39,15 @@ final class RigidPartCache {
     private static final PoseStack IDENTITY_STACK = new PoseStack();
     private static final PBRVertexWriter BAKE_WRITER = new PBRVertexWriter(256);
 
-    private static final Map<PartKey, Bucket> BUCKETS = new HashMap<>();
-    private static final ReferenceQueue<ModelPart> COLLECTED_PARTS = new ReferenceQueue<>();
-    private static final Map<String, Long> NAME_ADDRESSES = new HashMap<>();
+    private final Map<PartKey, Bucket> BUCKETS = new HashMap<>();
+    private final ReferenceQueue<ModelPart> COLLECTED_PARTS = new ReferenceQueue<>();
+    private final Map<String, Long> NAME_ADDRESSES = new HashMap<>();
 
+    /** For every view together: the renderer tells the parts apart by their names. */
     private static long nextId = 1L;
-    private static int frame;
-    private static Object level;
-    private static boolean dirty;
+    private int frame;
+    private Object level;
+    private boolean dirty;
 
     private RigidPartCache() {
     }
@@ -106,7 +111,7 @@ final class RigidPartCache {
 
     private static final ProbeKey PROBE = new ProbeKey();
 
-    private static final class Variant {
+    private final class Variant {
         final int textureId;
         final int alphaMode;
         final int geometryType;
@@ -181,7 +186,7 @@ final class RigidPartCache {
         }
     }
 
-    private static final class Bucket {
+    private final class Bucket {
         final List<Variant> variants = new ArrayList<>(2);
 
         void freeAll() {
@@ -192,27 +197,26 @@ final class RigidPartCache {
         }
     }
 
-    static long nameAddress(String name) {
+    /** The selected view's. */
+    static RigidPartCache here() {
+        return VIEWS.get();
+    }
+
+    long nameAddress(String name) {
         Long address = NAME_ADDRESSES.get(name);
         return address == null ? 0L : address;
     }
 
     static void invalidate() {
-        dirty = true;
+        VIEWS.forEach(cache -> cache.dirty = true);
     }
 
-    static void beginFrame(Object currentLevel) {
+    void beginFrame(Object currentLevel) {
         frame++;
         if (dirty || currentLevel != level) {
             dirty = false;
             level = currentLevel;
-            for (Bucket bucket : BUCKETS.values()) {
-                bucket.freeAll();
-            }
-            BUCKETS.clear();
-            while (COLLECTED_PARTS.poll() != null) {
-                // Drain stale weak keys.
-            }
+            clear();
             return;
         }
         PartKey collected;
@@ -239,7 +243,17 @@ final class RigidPartCache {
         }
     }
 
-    static @Nullable PendingLayer getOrBake(ModelPart part, List<ModelPart.Cube> cubes, RenderTypeInfo info,
+    private void clear() {
+        for (Bucket bucket : BUCKETS.values()) {
+            bucket.freeAll();
+        }
+        BUCKETS.clear();
+        while (COLLECTED_PARTS.poll() != null) {
+            // Drain stale weak keys.
+        }
+    }
+
+    @Nullable PendingLayer getOrBake(ModelPart part, List<ModelPart.Cube> cubes, RenderTypeInfo info,
                                             int layer, float layerOffset, float effectiveEmission, int overlayCoords,
                                             int tintedColor, int colorOverride, int colorTint) {
         int textureId = info.textureId();
@@ -318,7 +332,7 @@ final class RigidPartCache {
         return created.pendingLayer;
     }
 
-    private static void evictOldest(Bucket bucket) {
+    private void evictOldest(Bucket bucket) {
         Variant oldest = null;
         for (Variant variant : bucket.variants) {
             if (frame - variant.lastUsed >= IN_FLIGHT_FRAMES && (oldest == null || variant.lastUsed < oldest.lastUsed)) {

@@ -20,12 +20,12 @@ public class SectionDirtyStateMixin {
 
     @Inject(method = "setDirty", at = @At("TAIL"))
     private void radiante$onDirty(boolean fromPlayer, CallbackInfo ci) {
-        ChunkManager.onSectionChanged(this.sectionNode);
+        ChunkManager.here().onSectionChanged(this.sectionNode);
     }
 
     /** A new section scrolled into this slot of the tracker's rotating grid; it starts out dirty. */
     @Inject(method = "setSectionNode", at = @At("TAIL"))
     private void radiante$onMoved(long node, CallbackInfo ci) {
-        ChunkManager.onSectionChanged(this.sectionNode);
+        ChunkManager.here().onSectionChanged(this.sectionNode);
     }
 }

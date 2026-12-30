@@ -221,13 +221,13 @@ class Chunks : public SharedObject<Chunks> {
                     const WindParams &wind);
 
     // Bumped whenever any slot's geometry is replaced or dropped, so per-frame work can cache what depends on it.
-    static uint64_t contentVersion();
-    static void bumpContentVersion();
+    uint64_t contentVersion() const;
+    void bumpContentVersion();
     // Bumped only when visible section geometry changes (reset, install or clear), ignoring background BLAS compactions.
-    static uint64_t geometryVersion();
-    static void bumpGeometryVersion();
+    uint64_t geometryVersion() const;
+    void bumpGeometryVersion();
     // Where the world's light changed last, for WorldUBO.lightChanges. Called once a frame, which is what it counts in.
-    static std::array<glm::vec4, 4> lightChanges(const glm::dvec3 &cameraPos, uint32_t framesSinceTimeSet);
+    std::array<glm::vec4, 4> lightChanges(const glm::dvec3 &cameraPos, uint32_t framesSinceTimeSet);
     // Development counters: bytes ever allocated for section geometry (indices, positions and materials share one
     // buffer, counted in the first) and for structures (the fourth). The others are no longer counted.
     static std::atomic<uint64_t> devBytes[5];
@@ -255,6 +255,14 @@ class Chunks : public SharedObject<Chunks> {
     VkDeviceAddress lodCoverageAddress();
 
   private:
+    // A section that was built anew where one stood.
+    struct LightChange {
+        glm::ivec3 section{0};
+        float reach = 0.0f;
+        uint32_t age = 255;
+    };
+    void noteLightChange(const glm::ivec3 &section, bool lamps);
+
     // The slots with a build waiting, as a flat list plus each slot's place in it: adding, removing and walking them
     // never allocates once grown. A slot is in it exactly while chunkBuildDatas_ holds a build for it.
     class PendingSlots {
@@ -293,6 +301,11 @@ class Chunks : public SharedObject<Chunks> {
     std::shared_ptr<ChunkBuildScheduler> makeScheduler();
 
     std::recursive_mutex mutex_;
+    std::atomic<uint64_t> contentVersion_{0};
+    std::atomic<uint64_t> geometryVersion_{0};
+    std::mutex lightChangesMutex_;
+    // The last is kept for the time of day.
+    std::array<LightChange, 3> lightChanges_;
     std::vector<std::shared_ptr<Chunk1>> chunks_;
     std::vector<uint8_t> occupied_;
     std::vector<ChunkCompaction> pendingCompactions_;

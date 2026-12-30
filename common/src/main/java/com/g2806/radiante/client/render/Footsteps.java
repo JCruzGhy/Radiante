@@ -29,6 +29,10 @@ import java.util.Set;
  */
 public final class Footsteps {
 
+    /** One for each view, as they start over when the level changes. */
+    private static final com.g2806.radiante.client.view.PerView<Footsteps> VIEWS =
+        new com.g2806.radiante.client.view.PerView<>(Footsteps::new);
+
     /** One foot, or a slime's body, coming down. */
     public static final class Footfall {
         public int entityId;
@@ -82,22 +86,27 @@ public final class Footsteps {
         int wetSteps;
     }
 
-    private static final Map<Integer, Walker> WALKERS = new HashMap<>();
-    private static final List<Footfall> FALLS = new ArrayList<>();
-    private static final List<Footfall> POOL = new ArrayList<>();
-    private static ClientLevel lastLevel;
-    private static long frame;
+    private final Map<Integer, Walker> WALKERS = new HashMap<>();
+    private final List<Footfall> FALLS = new ArrayList<>();
+    private final List<Footfall> POOL = new ArrayList<>();
+    private ClientLevel lastLevel;
+    private long frame;
 
     private Footsteps() {
     }
 
+    /** The selected view's. */
+    static Footsteps here() {
+        return VIEWS.get();
+    }
+
     /** The footfalls of this frame, made by {@link #update}. */
-    public static List<Footfall> footfalls() {
+    public List<Footfall> footfalls() {
         return FALLS;
     }
 
     /** Finds the footfalls of this frame; once a frame, before the effects that read them. */
-    public static void update(Minecraft minecraft, Vec3 cameraPos, long gameTime, float partialTick) {
+    public void update(Minecraft minecraft, Vec3 cameraPos, long gameTime, float partialTick) {
         POOL.addAll(FALLS);
         FALLS.clear();
         ClientLevel level = minecraft.level;
@@ -169,7 +178,7 @@ public final class Footsteps {
     }
 
     /** A step in the walk: the foot or the pair of feet the legs bring down, ahead by as far as they swing. */
-    private static void stride(LivingEntity entity, Legs legs, Walker walker, double x, double y, double z, float yaw,
+    private void stride(LivingEntity entity, Legs legs, Walker walker, double x, double y, double z, float yaw,
                                float swing, boolean even) {
         float width = entity.getBbWidth();
         double reach = Math.sin(Math.min(1.4 * swing, 1.2));
@@ -190,7 +199,7 @@ public final class Footsteps {
     }
 
     /** Down from a jump or a fall: every foot at once, under the body, or the whole of a slime. */
-    private static void land(LivingEntity entity, Legs legs, Walker walker, double x, double y, double z, float yaw) {
+    private void land(LivingEntity entity, Legs legs, Walker walker, double x, double y, double z, float yaw) {
         float width = entity.getBbWidth();
         int wetLeft = spendWet(walker);
         switch (legs) {
@@ -228,7 +237,7 @@ public final class Footsteps {
     }
 
     /** One footfall, ahead of the body and to its side (left positive) along the way it faces. */
-    private static void foot(Entity entity, double x, double y, double z, float yaw, double ahead, double side,
+    private void foot(Entity entity, double x, double y, double z, float yaw, double ahead, double side,
                              int size, boolean landing, int wetLeft) {
         Footfall fall = POOL.isEmpty() ? new Footfall() : POOL.remove(POOL.size() - 1);
         // Minecraft's frame: the way faced is (-sin, cos) of the yaw, and (cos, sin) is the left.

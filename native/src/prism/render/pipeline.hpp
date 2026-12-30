@@ -207,6 +207,8 @@ class Pipeline : public SharedObject<Pipeline> {
     void init(std::shared_ptr<Framework> framework);
     // Takes Java's description of the pipeline; the next frame (or Framework::recreatePending) builds it.
     void buildWorldPipelineBlueprint(WorldPipelineBuildParams *params);
+    // Takes the description another view's pipeline was built from.
+    void buildAs(const Pipeline &other);
     // Starts compiling in the background what a pipeline built from Java's description will need (see
     // ShaderPrewarm), restarting a prewarm already running; the current pipeline and blueprint stay as they are.
     // False when there is nothing it can warm: no ray tracing module was built, the last rebuild failed, or the
@@ -216,6 +218,8 @@ class Pipeline : public SharedObject<Pipeline> {
     // Replaces the world pipeline with one built from the blueprint, for the framework's current frame contexts.
     void recreate(std::shared_ptr<Framework> framework);
     void close();
+    // Releases what is this pipeline's; the modules' own set-up stays, for the other views.
+    void closeView();
     std::shared_ptr<PipelineContext> acquirePipelineContext(std::shared_ptr<FrameworkContext> context);
     std::vector<std::shared_ptr<PipelineContext>> &contexts();
     void bindTexture(std::shared_ptr<gpu::Sampler> sampler, std::shared_ptr<gpu::DeviceLocalImage> image, int index);

@@ -87,9 +87,11 @@ Textures::Entry &Textures::entry(uint32_t id, const char *action) {
     throw std::out_of_range(message);
 }
 
-void Textures::bind(Framework &framework, uint32_t id, const Entry &entry) {
-    if (auto pipeline = framework.pipeline(); pipeline != nullptr) {
-        pipeline->bindTexture(entry.sampler, entry.image, static_cast<int>(id));
+void Textures::bind(uint32_t id, const Entry &entry) {
+    for (const auto &framework : Renderer::instance().frameworks()) {
+        if (auto pipeline = framework->pipeline(); pipeline != nullptr) {
+            pipeline->bindTexture(entry.sampler, entry.image, static_cast<int>(id));
+        }
     }
 }
 
@@ -154,7 +156,7 @@ void Textures::initializeTexture(uint32_t id, uint32_t mipLevels, uint32_t width
         entry.fresh = true;
         fresh_.push_back(id);
     }
-    if (rebind) bind(*framework, id, entry);
+    if (rebind) bind(id, entry);
 }
 
 void Textures::setSamplingMode(uint32_t id, VkFilter samplingMode, VkSamplerMipmapMode mipmapMode) {
@@ -168,7 +170,7 @@ void Textures::setSamplingMode(uint32_t id, VkFilter samplingMode, VkSamplerMipm
     if (entry.sampler->vkSamplingMode() != samplingMode) {
         entry.sampler = sharedSampler(framework->device(), samplingMode, mipmapMode, entry.sampler->vkAddressMode());
     }
-    bind(*framework, id, entry);
+    bind(id, entry);
 }
 
 void Textures::queueUpload(uint8_t *srcPointer,
@@ -266,12 +268,13 @@ void Textures::resetFrame() {
     collectFinishedFlushes();
 }
 
-void Textures::bindAllTextures() {
+void Textures::bindAllTextures(Pipeline &pipeline) {
     auto framework = this->framework();
     std::scoped_lock lock(mutex_, framework->recreateMtx());
     for (uint32_t id = 0; id < entries_.size(); id++) {
         // Ids allocated but not given an image yet have nothing to bind.
-        if (entries_[id].image != nullptr) bind(*framework, id, entries_[id]);
+        if (entries_[id].image == nullptr) continue;
+        pipeline.bindTexture(entries_[id].sampler, entries_[id].image, static_cast<int>(id));
     }
 }
 

@@ -493,7 +493,7 @@ void WorldPipelineContext::render() {
     }
 
     GpuProfiler::beginFrame(framework->device()->vkDevice(), framework->physicalDevice()->vkPhysicalDevice(),
-                            commandBuffer.vkCommandBuffer(), context->frameIndex);
+                            commandBuffer.vkCommandBuffer(), framework->slotBase() + context->frameIndex);
     auto pipelineOwner = worldPipeline.lock();
     const size_t accumulateBefore = pipelineOwner != nullptr ? pipelineOwner->photoAccumulateBefore() : 0;
     if (pipelineOwner != nullptr && pipelineOwner->isPhotoMode() && accumulateBefore > 0 &&
@@ -700,6 +700,12 @@ void Pipeline::buildWorldPipelineBlueprint(WorldPipelineBuildParams *params) {
     isRecreationNeeded = true;
 }
 
+void Pipeline::buildAs(const Pipeline &other) {
+    if (other.worldPipelineBlueprint_ == nullptr) return;
+    worldPipelineBlueprint_ = WorldPipelineBlueprint::create(*other.worldPipelineBlueprint_);
+    isRecreationNeeded = true;
+}
+
 bool Pipeline::prewarm(WorldPipelineBuildParams *params) {
     auto framework = framework_.lock();
     if (framework == nullptr || framework->lastRebuildFailed() || worldPipeline_ == nullptr) return false;
@@ -741,7 +747,7 @@ void Pipeline::recreate(std::shared_ptr<Framework> framework) {
             if (gpu::Device::mobile() || framework->vma()->useOfBudget() > 0.45f) {
                 worldPipeline_ = nullptr;
                 contexts_ = nullptr;
-                gpu::retire::drain();
+                Framework::destroyRetired();
             }
         }
         retainer.retain(std::exchange(worldPipeline_, nullptr));
@@ -760,10 +766,14 @@ void Pipeline::recreate(std::shared_ptr<Framework> framework) {
 }
 
 void Pipeline::close() {
+    closeView();
+    for (auto &[name, release] : worldModuleStaticPreCloser) release();
+}
+
+void Pipeline::closeView() {
     if (worldPipeline_ != nullptr) {
         for (auto &module : worldPipeline_->worldModules()) module->preClose();
     }
-    for (auto &[name, release] : worldModuleStaticPreCloser) release();
     keptBuffers_.clear();
 }
 
