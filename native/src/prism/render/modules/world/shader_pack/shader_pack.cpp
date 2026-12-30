@@ -98,6 +98,7 @@ bool ShaderPack::initialize(const BuildConfig &config,
 
 void ShaderPack::rebuildAttributeNumbers() {
     attributeNumbers_.clear();
+    attributeNumberIndices_.clear();
     attributeNumbersError_ = nullptr;
 
     std::vector<std::pair<std::string, double>> numbers;
@@ -123,6 +124,7 @@ void ShaderPack::rebuildAttributeNumbers() {
         } catch (const std::exception &) { number = 1.0; }
         attributeNumbers_.push_back({.name = name, .value = number});
     }
+    for (size_t i = 0; i < attributeNumbers_.size(); i++) attributeNumberIndices_.emplace(attributeNumbers_[i].name, i);
 }
 
 const std::unordered_map<std::string, std::string> &ShaderPack::shaderAttributes() const {

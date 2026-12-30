@@ -3,6 +3,7 @@
 #include "common/shared.hpp"
 #include "prism/all_extern.hpp"
 #include "prism/gpu/gpu.hpp"
+#include "prism/render/modules/world/shader_pack/compiled_expressions.hpp"
 
 #include <nlohmann/json.hpp>
 
@@ -723,7 +724,11 @@ class ShaderPack {
     // value is no number, those expressions fail, as they did when the numbers were worked out for each of them: the
     // failure is kept here instead and thrown again.
     std::vector<ExpressionEvaluator::Variable> attributeNumbers_;
+    NameMap<size_t> attributeNumberIndices_;
     std::exception_ptr attributeNumbersError_;
+    // What the scripts and the buffers' sizes ask for in every frame.
+    mutable shader_pack::CompiledExpressions executionExpressions_;
+    mutable shader_pack::CompiledExpressions resourceExpressions_;
 
     std::vector<RuntimeTexture> runtimeTextures_;
     NameMap<size_t> runtimeTextureIndices_;

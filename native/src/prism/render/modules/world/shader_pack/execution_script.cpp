@@ -88,6 +88,25 @@ double ShaderPack::evaluateNumericExpression(ShaderPackLoader::Stage,
                                              const ExecutionVariables &variables,
                                              const std::vector<ExpressionEvaluator::Variable> &additionalVariables,
                                              bool includeAttributeDefines) const {
+    if (attributeNumbersError_ == nullptr) {
+        // By the same precedence as below: the script's variables, the attributes, then the rest.
+        const auto numberOf = [&](const std::string &name) -> std::optional<double> {
+            if (const auto found = variables.find(name); found != variables.end()) {
+                const ExecutionVariable &variable = found->second;
+                if (auto number = shader_pack::executionVariableNumber(variable.type, variable.value)) return number;
+            }
+            if (includeAttributeDefines) {
+                const auto found = attributeNumberIndices_.find(name);
+                if (found != attributeNumberIndices_.end()) return attributeNumbers_[found->second].value;
+            }
+            for (const auto &variable : additionalVariables) {
+                if (variable.name == name) return variable.value;
+            }
+            return std::nullopt;
+        };
+        if (auto number = executionExpressions_.evaluate(expression, numberOf)) return *number;
+    }
+
     shader_pack::ExpressionScope scope;
     for (const auto &entry : variables) {
         const ExecutionVariable &variable = entry.second;

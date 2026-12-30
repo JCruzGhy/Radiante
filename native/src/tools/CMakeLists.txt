@@ -21,6 +21,11 @@ target_include_directories(time_set_test PRIVATE ${PROJECT_SOURCE_DIR}/src ${GLM
 add_executable(light_slots_test EXCLUDE_FROM_ALL light_slots_test.cpp)
 target_include_directories(light_slots_test PRIVATE ${PROJECT_SOURCE_DIR}/src)
 
+add_executable(compiled_expressions_test EXCLUDE_FROM_ALL compiled_expressions_test.cpp
+    ${PROJECT_SOURCE_DIR}/src/prism/render/modules/world/shader_pack/compiled_expressions.cpp)
+target_include_directories(compiled_expressions_test PRIVATE ${PROJECT_SOURCE_DIR}/src ${TINYEXPR_INCLUDE_DIR})
+target_link_libraries(compiled_expressions_test PRIVATE tinyexpr)
+
 find_package(Threads REQUIRED)
 add_executable(deep_stack_test EXCLUDE_FROM_ALL deep_stack_test.cpp)
 target_include_directories(deep_stack_test PRIVATE ${PROJECT_SOURCE_DIR}/src)
@@ -43,7 +48,7 @@ endforeach()
 # The offline checks as tests: build them with the native_tests target, then run ctest in the build folder
 # (ctest -C Release --output-on-failure). The CI does both.
 set(PRISM_NATIVE_TESTS hand_primary_bounds_test held_light_history_test time_set_test exr_writer_test emission_multiplier_test
-    held_item_emission_test light_slots_test deep_stack_test)
+    held_item_emission_test light_slots_test deep_stack_test compiled_expressions_test)
 add_custom_target(native_tests DEPENDS shader_pack_stage ${PRISM_NATIVE_TESTS})
 foreach(native_test ${PRISM_NATIVE_TESTS})
     add_test(NAME ${native_test} COMMAND ${native_test})
